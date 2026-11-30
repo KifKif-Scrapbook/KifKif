@@ -30,12 +30,13 @@ Every tape, sticker, icon and background in the app is hand-drawn by me. The dev
 
 ## Features ✨
 
-- **A scrapbook wall:** places, links, photos, notes and events as paper cards with washi tape and stickers, each with up to three photos (limited number of photos on purpose, choose the special ones !).
+- **A scrapbook wall:** places, links, photos, notes and events as paper cards with washi tape and stickers, each with up to three photos (limited number of photos on purpose, choose the special ones!).
+- **Decorate it your way:** pick the tape and sticker of each item, or let KifKif choose for you.
 - **Easy to browse:** filter by type, fold sections in the "All" view, and see events on a calendar.
 - **Pair once, face to face:** one phone shows a QR code, the other scans it.
-- **Sync on your Wi-Fi:** when both phones are on the same network, your collections update, end-to-end encrypted. Your friend's scrapbook appears read-only in its own tab.
+- **Sync on your Wi-Fi:** when both phones are on the same network, your collections update, end-to-end encrypted. Your friend's scrapbook appears read-only in its own tab, with a little dot on anything new.
 - **Automatic sync at home (optional):** collections stay up to date in the background, with a discreet notification when your friend adds something.
-- **Save from any app:** share a Google Maps place, a web page, a photo or some text to KifKif; it recognises the type and fills in the details for you.
+- **Save from any app:** share a Google Maps place, a web page, a photo or some text to KifKif; it recognises the type and fills in the details for you, or adds it to an item you already have (a book title to your "Books to read" note, a website to a place).
 - **Make it yours:** choose among hand-drawn backgrounds and fonts, set your name, and put your own photo and caption on your pairing polaroid.
 - **On your own too:** without pairing, KifKif is simply a personal scrapbook.
 
@@ -89,9 +90,8 @@ Built with Kotlin and Jetpack Compose. Dependencies: AndroidX and ZXing (QR code
 ## Roadmap
 
 - Event reminders, with the option to remind your friend too
-- Add highlighted text to an existing note from any app
 - Folders (e.g. one per trip)
-- Choose the sticker and tape of each item, and which stickers belong to each type
+- Choose which stickers and tapes appear automatically on each type
 - Arrange mode: reorder your cards by hand
 - Voice notes
 - Export and import your collection (backup, new phone)
