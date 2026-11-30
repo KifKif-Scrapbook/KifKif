@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Background layer of the app icon (cream paper). -->
+    <color name="ic_launcher_background">#F1E8D4</color>
+</resources>
