@@ -68,7 +68,13 @@ No location, contacts, Bluetooth or storage permissions.
 
 **Requirements:** Android 8.0 or newer.
 
-Download the latest APK from the [Releases](../../releases) page and open it on your phone (Android will ask you to allow installing apps from that source). An F-Droid release is planned.
+1. On your phone, tap **Download KifKif** above.
+2. Your browser may warn that the file could be harmful: tap **Download anyway**. That's normal for apps outside the Play Store.
+3. Open the downloaded file. If Android asks, **allow installing apps** from your browser, then come back.
+4. Tap **Install**. If a "Play Protect" message appears, tap **Install anyway**.
+5. Open KifKif ♥
+
+To pair with your friend, open **Connect** on both phones: one shows a code, the other scans it.
 
 **Good to know:** automatic sync works when both phones are on the same Wi-Fi. Some networks (public, guest or school Wi-Fi) don't let devices see each other. On some phones (e.g. Oppo, Xiaomi), allow KifKif to run in the background in the battery settings for automatic sync to work reliably.
 
