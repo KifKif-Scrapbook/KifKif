@@ -88,9 +88,14 @@ Built with Kotlin and Jetpack Compose. Dependencies: AndroidX and ZXing (QR code
 
 ## Roadmap
 
+- Event reminders, with the option to remind your friend too
+- Add highlighted text to an existing note from any app
+- Folders (e.g. one per trip)
+- Choose the sticker and tape of each item, and which stickers belong to each type
+- Arrange mode: reorder your cards by hand
+- Voice notes
 - Export and import your collection (backup, new phone)
 - Use your own photo as a background
-- Avatars 
 - Groups of friends
 - Bluetooth sync for when you're together without shared Wi-Fi
 - F-Droid release
