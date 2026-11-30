@@ -54,6 +54,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -385,7 +387,7 @@ internal fun PaperCard(
     onClick: () -> Unit,
     onLongPress: () -> Unit
 ) {
-    val deco = remember(entry.id, entry.kind) { decorationFor(entry.kind, entry.id.hashCode()) }
+    val deco = remember(entry.id, entry.kind, entry.tape, entry.sticker) { decorationFor(entry) }
 
     Box(Modifier.rotate(deco.cardTilt)) {
         // Several photos: a second print peeks out behind, like a little stack.
@@ -666,8 +668,45 @@ internal class CardDecoration(
     val cardTilt: Float
 )
 
+/** Tapes that can be chosen for an item, by name (names are stable across versions and synced). */
+internal val TAPE_CHOICES: Map<String, Int> = linkedMapOf(
+    "tape_clouds" to R.drawable.tape_clouds, "tape_dots" to R.drawable.tape_dots,
+    "tape2" to R.drawable.tape2, "tape_teal" to R.drawable.tape_teal,
+    "tape_kraft" to R.drawable.tape_kraft, "tape_sage" to R.drawable.tape_sage
+)
+
+/** Stickers that can be chosen for an item, by name. */
+internal val STICKER_CHOICES: Map<String, Int> = linkedMapOf(
+    "dessin_2" to R.drawable.dessin_2, "dessin_6" to R.drawable.dessin_6,
+    "fleur3" to R.drawable.fleur3, "flow_1" to R.drawable.flow_1, "doodle_flower" to R.drawable.doodle_flower,
+    "etoile2" to R.drawable.etoile2, "doodle_sparkles" to R.drawable.doodle_sparkles,
+    "palnte1" to R.drawable.palnte1, "doodle_leaf" to R.drawable.doodle_leaf, "vert2" to R.drawable.vert2,
+    "rose" to R.drawable.rose, "musique" to R.drawable.musique, "ruban" to R.drawable.ruban
+)
+
+/** Item decoration choice: "" = automatic, [DECO_NONE] = none, otherwise a name from the lists above. */
+internal const val DECO_AUTO = ""
+internal const val DECO_NONE = "none"
+
+/**
+ * The decoration of a card. Without a choice on the item, it's automatic; once the user
+ * picks a tape or a sticker, the other automatic decoration is switched off (one decoration
+ * per card, unless both are chosen). Unknown names (e.g. from a newer version) show nothing.
+ */
+internal fun decorationFor(entry: Entry): CardDecoration {
+    val auto = autoDecoration(entry.kind, entry.id.hashCode())
+    if (entry.tape == DECO_AUTO && entry.sticker == DECO_AUTO) return auto
+    return CardDecoration(
+        tape = if (entry.tape == DECO_AUTO) null else TAPE_CHOICES[entry.tape],
+        sticker = if (entry.sticker == DECO_AUTO) null else STICKER_CHOICES[entry.sticker],
+        tapeTilt = auto.tapeTilt,
+        stickerTilt = auto.stickerTilt,
+        cardTilt = auto.cardTilt
+    )
+}
+
 /** Picks a tape and a sticker suited to the entry type; the same card always gets the same look. */
-internal fun decorationFor(kind: String, seed: Int): CardDecoration {
+private fun autoDecoration(kind: String, seed: Int): CardDecoration {
     // Available tapes (their proportions are read from the image files).
     val tapes = listOf(
         R.drawable.tape_clouds, R.drawable.tape_dots, R.drawable.tape2,
@@ -740,3 +779,61 @@ internal fun decodeSampled(context: Context, pathOrUri: String, targetPx: Int): 
     val options = BitmapFactory.Options().apply { inSampleSize = sample }
     open()?.use { BitmapFactory.decodeStream(it, null, options) }
 }.getOrNull()
+
+// ------------------------------------------------------------------ decoration picker
+
+/**
+ * "Decoration" section of the add / edit window, folded by default to keep the window short:
+ * choose the item's tape and sticker (Auto, None, or one of the drawings).
+ */
+@Composable
+internal fun DecorationPicker(tape: String, sticker: String, onTape: (String) -> Unit, onSticker: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val summary = if (tape == DECO_AUTO && sticker == DECO_AUTO) "Auto" else "Custom"
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            "Decoration: $summary " + if (open) "▴" else "▾",
+            color = coral,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .clickable { open = !open }
+                .padding(vertical = 4.dp)
+        )
+        if (open) {
+            Text("Tape", color = InkSoft.copy(alpha = 0.7f), fontSize = 13.sp)
+            DecorationRow(TAPE_CHOICES, tape, onTape, wide = true)
+            Text("Sticker", color = InkSoft.copy(alpha = 0.7f), fontSize = 13.sp)
+            DecorationRow(STICKER_CHOICES, sticker, onSticker, wide = false)
+        }
+    }
+}
+
+@Composable
+private fun DecorationRow(choices: Map<String, Int>, selected: String, onSelect: (String) -> Unit, wide: Boolean) {
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        DecorationOption(selected == DECO_AUTO, { onSelect(DECO_AUTO) }) { Text("Auto", fontSize = 13.sp, color = ink) }
+        DecorationOption(selected == DECO_NONE, { onSelect(DECO_NONE) }) { Text("None", fontSize = 13.sp, color = ink) }
+        choices.forEach { (name, res) ->
+            DecorationOption(selected == name, { onSelect(name) }) {
+                if (wide) TapeStrip(res, Modifier.width(64.dp))
+                else Image(painter = painterResource(res), contentDescription = null, modifier = Modifier.size(32.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun DecorationOption(selected: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .border(if (selected) 2.dp else 1.dp, if (selected) coral else Color.LightGray, RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
+    ) { content() }
+}

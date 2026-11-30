@@ -51,6 +51,7 @@ object Snapshot {
     private val PHOTO_NAME = Regex("^[A-Za-z0-9_-]{1,64}\\.jpg$")
     private val ID = Regex("^[A-Za-z0-9_-]{1,64}$")
     private val DEVICE = Regex("^[0-9a-f]{32}$")
+    private val DECO_NAME = Regex("^[a-z0-9_]{1,40}$")
 
     private const val MAX_ENTRIES = 5_000
     private const val MAX_JSON_BYTES = 8L * 1024 * 1024
@@ -92,6 +93,8 @@ object Snapshot {
                         }
                     }
                     o.put("photos", names)
+                    if (e.tape.isNotEmpty()) o.put("tape", e.tape)
+                    if (e.sticker.isNotEmpty()) o.put("sticker", e.sticker)
                     if (e.kind != "Photo") o.put("uri", e.uri) // e.g. a link's address
                     array.put(o)
                 }
@@ -190,7 +193,10 @@ object Snapshot {
                     created = e.optLong("created"),
                     eventDate = e.optString("eventDate").take(20),
                     eventTime = e.optString("eventTime").take(20),
-                    photos = entryPhotos
+                    photos = entryPhotos,
+                    // Decoration names: optional, plain names only (unknown ones just show nothing).
+                    tape = e.optString("tape").takeIf { DECO_NAME.matches(it) }.orEmpty(),
+                    sticker = e.optString("sticker").takeIf { DECO_NAME.matches(it) }.orEmpty()
                 )
             }
             // Each entry once (the Friend tab needs unique ids).

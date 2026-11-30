@@ -2,6 +2,7 @@ package io.github.kifkif_scrapbook
 
 import android.content.Context
 import android.content.Intent
+import android.widget.Toast
 import android.app.DatePickerDialog
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -83,7 +84,10 @@ data class Entry(
     val eventDate: String = "",
     val eventTime: String = "",
     /** Up to [MAX_PHOTOS] photo paths (in files/photos/). The first one is the cover. */
-    val photos: List<String> = emptyList()
+    val photos: List<String> = emptyList(),
+    /** Chosen tape / sticker by drawing name: "" = automatic, "none" = none (see CollectionUi). */
+    val tape: String = "",
+    val sticker: String = ""
 )
 
 /** How an item is saved on the phone (also used for the friend's copy). */
@@ -92,6 +96,7 @@ internal fun Entry.toJson(): JSONObject = JSONObject().apply {
     put("detail", detail); put("uri", uri); put("created", created)
     put("eventDate", eventDate); put("eventTime", eventTime)
     put("photos", JSONArray().apply { photos.forEach { put(it) } })
+    put("tape", tape); put("sticker", sticker)
 }
 
 /**
@@ -112,7 +117,9 @@ internal fun entryFromJson(o: JSONObject): Entry {
         id = o.optString("id"), kind = kind, title = title, detail = o.optString("detail"),
         uri = uri, created = o.optLong("created"),
         eventDate = o.optString("eventDate"), eventTime = o.optString("eventTime"),
-        photos = photos.take(MAX_PHOTOS)
+        photos = photos.take(MAX_PHOTOS),
+        tape = o.optString("tape"),
+        sticker = o.optString("sticker")
     )
 }
 
@@ -202,6 +209,14 @@ fun KifKifApp(
     var photoBusy by remember { mutableStateOf(false) }
     /** Shown in the add window when it was pre-filled from a share ("" otherwise). */
     var shareHint by remember { mutableStateOf("") }
+    /** Text shared from another app, which can be appended to an existing note instead. */
+    var sharedText by remember { mutableStateOf("") }
+    var pickNoteForShare by remember { mutableStateOf(false) }
+    // Decoration chosen in the add / edit window ("" = automatic).
+    var addTape by remember { mutableStateOf("") }
+    var addSticker by remember { mutableStateOf("") }
+    var editTape by remember { mutableStateOf("") }
+    var editSticker by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     var eventDate by remember { mutableStateOf(LocalDate.now().toString()) }
     var eventTime by remember { mutableStateOf("") }
@@ -298,6 +313,9 @@ fun KifKifApp(
         photoError = ""
         addPhotos = emptyList()
         shareHint = draft.hint
+        sharedText = if (content.images.isEmpty()) content.text.trim() else ""
+        addTape = ""
+        addSticker = ""
         showAdd = true
         if (content.images.isNotEmpty()) {
             photoBusy = true
@@ -367,6 +385,7 @@ fun KifKifApp(
                     /** Opens the add window for [kind] with empty fields. */
                     fun startAdd(kind: String) {
                         title = ""; detail = ""; link = ""; addPhotos = emptyList(); photoError = ""; shareHint = ""
+                        sharedText = ""; addTape = ""; addSticker = ""
                         addKind = kind
                         eventDate = if (kind == "Event" && mineShelf == Shelf.Events) calendarSelectedDate.toString()
                         else LocalDate.now().toString()
@@ -511,6 +530,9 @@ fun KifKifApp(
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
+                        if (sharedText.isNotBlank() && entries.isNotEmpty()) {
+                            TextButton(onClick = { pickNoteForShare = true }) { Text("Add to an existing item instead") }
+                        }
                         KindPicker(selectedKind = addKind, onChange = { addKind = it })
                         OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text(if (addKind == "Photo") "Caption (optional)" else "Title") }, singleLine = true)
                         if (addKind == "Link") OutlinedTextField(value = link, onValueChange = { link = it }, label = { Text("URL") }, singleLine = true)
@@ -544,6 +566,7 @@ fun KifKifApp(
                             Text("You can find this event later in the calendar.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
                         }
                         OutlinedTextField(value = detail, onValueChange = { detail = it }, label = { Text("A little note (optional)") }, minLines = 2)
+                        DecorationPicker(addTape, addSticker, onTape = { addTape = it }, onSticker = { addSticker = it })
                     }
                 },
                 confirmButton = {
@@ -559,7 +582,9 @@ fun KifKifApp(
                                 uri = if (addKind == "Photo") "" else link.trim(),
                                 photos = addPhotos,
                                 eventDate = if (addKind == "Event") eventDate.trim() else "",
-                                eventTime = if (addKind == "Event") eventTime.trim() else ""
+                                eventTime = if (addKind == "Event") eventTime.trim() else "",
+                                tape = addTape,
+                                sticker = addSticker
                             )
                             entries = entries + item
                             saveEntries(context, entries)
@@ -568,6 +593,60 @@ fun KifKifApp(
                     }) { Text("Save") }
                 },
                 dismissButton = { TextButton(onClick = { showAdd = false }) { Text("Cancel") } }
+            )
+        }
+
+        // Shared text or link appended to an existing item's note
+        // (e.g. a book title added to "Books to read", a website added to a place).
+        if (pickNoteForShare) {
+            var query by remember { mutableStateOf("") }
+            val notes = entries
+                .filter { query.isBlank() || it.title.contains(query, ignoreCase = true) || it.detail.contains(query, ignoreCase = true) }
+                .sortedByDescending { it.created }
+            AlertDialog(
+                onDismissRequest = { pickNoteForShare = false },
+                title = { Text("Add to an item") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = query, onValueChange = { query = it }, placeholder = { Text("Search") }, singleLine = true)
+                        Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                            notes.forEach { note ->
+                                TextButton(
+                                    onClick = {
+                                        val added = sharedText.trim()
+                                        val updated = note.copy(
+                                            detail = if (note.detail.isBlank()) added else note.detail.trimEnd() + "\n" + added
+                                        )
+                                        entries = entries.map { if (it.id == note.id) updated else it }
+                                        saveEntries(context, entries)
+                                        Toast.makeText(context, "Added to \"${note.title.ifBlank { note.kind }}\"", Toast.LENGTH_SHORT).show()
+                                        pickNoteForShare = false
+                                        showAdd = false
+                                        sharedText = ""
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    // Small type icon + title, so items of different types are easy to tell apart.
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        Shelf.entries.firstOrNull { it.kind == note.kind }?.let { shelf ->
+                                            ComposeImage(
+                                                painter = painterResource(shelf.icon),
+                                                contentDescription = shelf.label,
+                                                colorFilter = iconColorFilter(),
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                        }
+                                        Text(note.title.ifBlank { note.kind }, maxLines = 1, color = ink)
+                                    }
+                                }
+                            }
+                            if (notes.isEmpty()) Text("Nothing found.", color = Color.Gray)
+                        }
+                    }
+                },
+                confirmButton = {},
+                dismissButton = { TextButton(onClick = { pickNoteForShare = false }) { Text("Cancel") } }
             )
         }
 
@@ -596,6 +675,8 @@ fun KifKifApp(
                             editDetail = entry.detail
                             editUri = entry.uri
                             editPhotos = entry.photos
+                            editTape = entry.tape
+                            editSticker = entry.sticker
                             editEventDate = entry.eventDate
                             editEventTime = entry.eventTime
                             editPhotoError = ""
@@ -667,6 +748,7 @@ fun KifKifApp(
                             label = { Text("A little note") },
                             minLines = 2
                         )
+                        DecorationPicker(editTape, editSticker, onTape = { editTape = it }, onSticker = { editSticker = it })
                     }
                 },
                 confirmButton = {
@@ -680,7 +762,9 @@ fun KifKifApp(
                                 uri = if (entry.kind == "Photo") "" else editUri.trim(),
                                 photos = editPhotos,
                                 eventDate = if (entry.kind == "Event") editEventDate.trim() else entry.eventDate,
-                                eventTime = if (entry.kind == "Event") editEventTime.trim() else entry.eventTime
+                                eventTime = if (entry.kind == "Event") editEventTime.trim() else entry.eventTime,
+                                tape = editTape,
+                                sticker = editSticker
                             )
                             entries = entries.map { if (it.id == entry.id) updated else it }
                             saveEntries(context, entries)
