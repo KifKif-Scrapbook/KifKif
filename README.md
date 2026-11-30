@@ -3,7 +3,7 @@
 *A private, hand-drawn scrapbook for the little things in life, to share with your favorite person or keep just for yourself ♥*
 
 <p align="center">
-  <a href="https://github.com/KifKif-Scrapbook/KifKif/releases/latest/download/KifKif.apk">
+  <a href="https://github.com/KifKif-Scrapbook/KifKif/releases/download/v0.1.0/KifKif-0.1.0.apk">
     <img src="https://img.shields.io/badge/Download%20KifKif-for%20Android-C56565?style=for-the-badge&logo=android&logoColor=white" alt="Download KifKif for Android">
   </a>
 </p>
