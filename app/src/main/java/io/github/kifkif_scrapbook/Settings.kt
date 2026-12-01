@@ -26,6 +26,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Typography
 import androidx.compose.material3.Text
@@ -274,6 +278,95 @@ private fun BackgroundPreview(res: Int, label: String) {
     }
 }
 
+/**
+ * Backup section: "Save a backup" writes one file (items, photos, settings) where the user
+ * chooses; "Restore a backup" reads one, then asks whether to add to or replace the collection.
+ */
+@Composable
+private fun BackupSetting(onDataChanged: () -> Unit) {
+    val context = LocalContext.current
+    val hand = handFont()
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    var pending by remember { mutableStateOf<BackupContents?>(null) }
+
+    val saveTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            busy = true
+            message = runCatching { Backup.export(context, uri) }
+                .fold({ "Backup saved: $it items." }, { "Couldn't save the backup. Please try another place." })
+            busy = false
+        }
+    }
+    val openFrom = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            busy = true
+            runCatching { Backup.read(context, uri) }
+                .onSuccess { pending = it; message = "" }
+                .onFailure { message = if (it is NotABackup) "This file isn't a KifKif backup." else "Couldn't read this file." }
+            busy = false
+        }
+    }
+
+    Text("Backup", fontFamily = hand, fontSize = 20.sp, color = ink)
+    Text(
+        "Save all your items, photos and settings in one file, to restore them later or on a new phone. " +
+            "The file isn't password-protected: keep it somewhere safe.",
+        fontSize = 13.sp,
+        color = ink.copy(alpha = 0.65f)
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(enabled = !busy, onClick = { saveTo.launch(Backup.suggestedFileName()) }) { Text("Save a backup") }
+        OutlinedButton(enabled = !busy, onClick = { openFrom.launch(arrayOf("*/*")) }) { Text("Restore") }
+    }
+    if (busy) Text("Working…", fontSize = 13.sp, color = ink.copy(alpha = 0.65f))
+    if (message.isNotBlank()) Text(message, fontSize = 13.sp, color = coral)
+
+    pending?.let { contents ->
+        val date = if (contents.createdAt > 0)
+            java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(contents.createdAt)) else ""
+        AlertDialog(
+            onDismissRequest = { contents.discard(); pending = null },
+            title = { Text("Restore ${contents.entries.size} items?") },
+            text = {
+                Text(
+                    (if (date.isNotBlank()) "Backup from $date. " else "") +
+                        "Add them to your collection (items you already have are kept), " +
+                        "or replace your collection and settings with the backup."
+                )
+            },
+            confirmButton = {
+                Column(horizontalAlignment = Alignment.End) {
+                    TextButton(onClick = {
+                        pending = null
+                        scope.launch {
+                            busy = true
+                            message = runCatching { Backup.restore(context, contents, replace = false) }
+                                .fold({ "Added $it items." }, { "Couldn't restore the backup." })
+                            busy = false
+                            onDataChanged()
+                        }
+                    }) { Text("Add to my collection") }
+                    TextButton(onClick = {
+                        pending = null
+                        scope.launch {
+                            busy = true
+                            message = runCatching { Backup.restore(context, contents, replace = true) }
+                                .fold({ "Collection restored: $it items." }, { "Couldn't restore the backup." })
+                            busy = false
+                            onDataChanged()
+                        }
+                    }) { Text("Replace my collection") }
+                }
+            },
+            dismissButton = { TextButton(onClick = { contents.discard(); pending = null }) { Text("Cancel") } }
+        )
+    }
+}
+
 /** "Sync automatically at home": switch + what it means, honestly. */
 @Composable
 private fun AutoSyncSetting() {
@@ -344,7 +437,12 @@ private fun AutoSyncSetting() {
 }
 
 @Composable
-internal fun SettingsScreen(onClose: () -> Unit, modifier: Modifier = Modifier) {
+internal fun SettingsScreen(
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** Called after a backup was restored, so the collection on screen is reloaded. */
+    onDataChanged: () -> Unit = {}
+) {
     val context = LocalContext.current
     val hand = handFont()
     val fonts = remember { AppSettings.availableFonts(context) }
@@ -381,6 +479,9 @@ internal fun SettingsScreen(onClose: () -> Unit, modifier: Modifier = Modifier) 
 
         // Background sync at home.
         AutoSyncSetting()
+
+        // Backup: save everything to one file, or restore it.
+        BackupSetting(onDataChanged)
 
         // Backgrounds: small previews, tap to choose.
         Text("Background", fontFamily = hand, fontSize = 20.sp, color = ink)

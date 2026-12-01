@@ -31,15 +31,16 @@ Every tape, sticker, icon and background in the app is hand-drawn by me. The dev
 ## Features ✨
 
 - **A scrapbook wall:** places, links, photos, notes and events as paper cards with washi tape and stickers, each with up to three photos (limited number of photos on purpose, choose the special ones!).
-- **Decorate it your way:** pick the tape and sticker of each item, or let KifKif choose for you.
-- **Easy to browse:** filter by type, fold sections in the "All" view, and see events on a calendar.
+- **Decorate it your way:** pick the tape and sticker of each item, or let the app choose for you.
+- **Easy to browse:** filter by type, fold sections in the "All" view, and see your events on a calendar, with a list of the month's events.
+- **Handy details:** open places in your maps app, share any item with friends who don't have KifKif, change an item's type (a photo can become a place), and enjoy tidy links without tracking clutter.
 - **Pair once, face to face:** one phone shows a QR code, the other scans it.
 - **Sync on your Wi-Fi:** when both phones are on the same network, your collections update, end-to-end encrypted. Your friend's scrapbook appears read-only in its own tab, with a little dot on anything new.
 - **Automatic sync at home (optional):** collections stay up to date in the background, with a discreet notification when your friend adds something.
 - **Save from any app:** share a Google Maps place, a web page, a photo or some text to KifKif; it recognises the type and fills in the details for you, or adds it to an item you already have (a book title to your "Books to read" note, a website to a place).
+- **Backup:** save your whole scrapbook (items, photos and settings) in one file, and restore it later or on a new phone.
 - **Make it yours:** choose among hand-drawn backgrounds and fonts, set your name, and put your own photo and caption on your pairing polaroid.
 - **On your own too:** without pairing, KifKif is simply a personal scrapbook.
-
 ## Privacy 🛰
 
 KifKif is private by design:
@@ -50,7 +51,7 @@ KifKif is private by design:
 - **Encrypted sync.** Collections are encrypted with AES-256-GCM using keys derived from the pairing key. A phone only answers after verifying that the other side holds the key, so other devices on the network learn nothing more than "a KifKif phone is here".
 - **Careful with what it receives.** Everything coming from the other phone or from other apps is checked (format, size, origin) before being saved.
 - **Notifications stay discreet:** they show your friend's name and a number, never the content.
-
+- **Backups are yours.** A backup is a single file saved wherever you choose. It contains your items, photos and settings, never the pairing key. It isn't password-protected, so keep it somewhere safe.
 KifKif hasn't been independently audited. If you find a security issue, please report it by opening an issue.
 
 ### Permissions
@@ -94,7 +95,6 @@ Built with Kotlin and Jetpack Compose. Dependencies: AndroidX and ZXing (QR code
 - Choose which stickers and tapes appear automatically on each type
 - Arrange mode: reorder your cards by hand
 - Voice notes
-- Export and import your collection (backup, new phone)
 - Use your own photo as a background
 - Groups of friends
 - Bluetooth sync for when you're together without shared Wi-Fi

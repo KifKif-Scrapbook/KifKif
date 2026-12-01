@@ -19,6 +19,8 @@ class OwnSnapshot : IOException("This is this phone's own collection")
 /** The other phone uses a different KifKif data format: both need the same version. */
 class FormatMismatch(val theirs: Int) : IOException("Different KifKif version")
 class OlderSnapshot : IOException("Older than the copy we already have")
+/** This phone's collection exceeds what the other phone accepts; [userMessage] explains it. */
+class CollectionTooLarge(val userMessage: String) : IOException(userMessage)
 
 /** A received collection that passed every check, waiting to be saved. */
 class StagedSnapshot(
@@ -76,6 +78,11 @@ object Snapshot {
         try {
             ZipOutputStream(zip.outputStream().buffered()).use { z ->
                 val entries = loadEntries(context)
+                // Check against the limits the receiving phone enforces, so we never send
+                // something it will refuse, and the user gets a clear reason instead.
+                if (entries.size > MAX_ENTRIES) {
+                    throw CollectionTooLarge("Your collection has ${entries.size} items; syncing supports up to $MAX_ENTRIES.")
+                }
                 val photos = mutableMapOf<String, File>()
                 val array = JSONArray()
                 entries.forEach { e ->
@@ -87,7 +94,10 @@ object Snapshot {
                     val names = JSONArray()
                     e.photos.take(io.github.kifkif_scrapbook.MAX_PHOTOS).forEach { path ->
                         val f = runCatching { File(path).canonicalFile }.getOrNull()
-                        if (f != null && f.isFile && f.parentFile == photosRoot && PHOTO_NAME.matches(f.name)) {
+                        // Missing, unreadable or oversized photos are left out; the item is still sent.
+                        if (f != null && f.isFile && f.canRead() && f.length() <= MAX_PHOTO_BYTES &&
+                            f.parentFile == photosRoot && PHOTO_NAME.matches(f.name)
+                        ) {
                             photos[f.name] = f
                             names.put(f.name)
                         }
@@ -98,14 +108,26 @@ object Snapshot {
                     if (e.kind != "Photo") o.put("uri", e.uri) // e.g. a link's address
                     array.put(o)
                 }
+                val totalPhotoBytes = photos.values.sumOf { it.length() }
+                if (totalPhotoBytes > MAX_TOTAL_BYTES) {
+                    throw CollectionTooLarge(
+                        "Your collection is too big to sync in one go " +
+                            "(${totalPhotoBytes / (1024 * 1024)} MB of photos, the limit is ${MAX_TOTAL_BYTES / (1024 * 1024)} MB). " +
+                            "Removing some photos will help."
+                    )
+                }
                 val json = JSONObject()
                     .put("app", APP).put("format", FORMAT)
                     .put("device", deviceId(context))
                     .put("name", io.github.kifkif_scrapbook.AppSettings.savedName(context))
                     .put("created", System.currentTimeMillis())
                     .put("entries", array)
+                val jsonBytes = json.toString().toByteArray(Charsets.UTF_8)
+                if (jsonBytes.size > MAX_JSON_BYTES) {
+                    throw CollectionTooLarge("Your notes are too long to sync in one go. Shortening a few long notes will help.")
+                }
                 z.putNextEntry(ZipEntry(JSON_NAME))
-                z.write(json.toString().toByteArray(Charsets.UTF_8))
+                z.write(jsonBytes)
                 z.closeEntry()
                 photos.forEach { (name, file) ->
                     z.putNextEntry(ZipEntry(PHOTO_DIR + name))

@@ -71,17 +71,35 @@ class FriendStore private constructor(context: Context) {
     fun replace(entries: List<Entry>, createdAt: Long, name: String, stagedPhotos: File): Int {
         val previousIds = _data.value?.entries?.map { it.id }?.toSet() ?: emptySet()
         val next = File(filesDir, "friend_next").apply { deleteRecursively() }
-        val nextPhotos = File(next, "photos").apply { mkdirs() }
-        stagedPhotos.listFiles()?.forEach { photo ->
-            if (!photo.renameTo(File(nextPhotos, photo.name))) photo.copyTo(File(nextPhotos, photo.name), overwrite = true)
-        }
         val receivedAt = System.currentTimeMillis()
-        File(next, "collection.json").writeText(encode(entries, name, createdAt, receivedAt).toString())
 
+        // 1. Prepare the new copy completely, next to the current one (which is not touched).
+        try {
+            val nextPhotos = File(next, "photos").apply { mkdirs() }
+            stagedPhotos.listFiles()?.forEach { photo ->
+                if (!photo.renameTo(File(nextPhotos, photo.name))) photo.copyTo(File(nextPhotos, photo.name), overwrite = true)
+            }
+            File(next, "collection.json").writeText(encode(entries, name, createdAt, receivedAt).toString())
+        } catch (e: Exception) {
+            next.deleteRecursively()
+            throw e
+        }
+
+        // 2. Swap: move the current copy aside, put the new one in place. If anything fails,
+        //    the previous copy is put back; it is only deleted once the new one is installed.
         val old = File(filesDir, "friend_old").apply { deleteRecursively() }
-        if (dir.exists() && !dir.renameTo(old)) dir.deleteRecursively()
-        if (!next.renameTo(dir)) throw java.io.IOException("Could not save friend's collection")
+        val hadPrevious = dir.exists()
+        if (hadPrevious && !dir.renameTo(old)) {
+            next.deleteRecursively()
+            throw java.io.IOException("Could not move the previous copy aside")
+        }
+        if (!next.renameTo(dir)) {
+            if (hadPrevious) old.renameTo(dir)
+            next.deleteRecursively()
+            throw java.io.IOException("Could not save friend's collection")
+        }
         old.deleteRecursively()
+        // Only now, with the new copy installed, the app shows it.
         _data.value = FriendCopy(entries, name, createdAt, receivedAt)
 
         // New = not in the previous copy. Still-unseen ones stay new; deleted ones are dropped.
@@ -104,7 +122,18 @@ class FriendStore private constructor(context: Context) {
         newPrefs.edit().clear().apply()
     }
 
+    /**
+     * If the app stopped in the middle of a swap (previous copy moved aside, new one not yet
+     * in place), put the previous copy back.
+     */
+    private fun recoverInterruptedSwap() {
+        val old = File(filesDir, "friend_old")
+        if (!dir.exists() && old.exists()) old.renameTo(dir)
+        File(filesDir, "friend_next").takeIf { it.exists() && dir.exists() }?.deleteRecursively()
+    }
+
     private fun read(): FriendCopy? = runCatching {
+        recoverInterruptedSwap()
         if (!file.isFile) return@runCatching null
         val o = JSONObject(file.readText())
         val array = o.getJSONArray("entries")

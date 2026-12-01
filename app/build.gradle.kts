@@ -15,8 +15,8 @@ android {
         applicationId = "io.github.kifkif_scrapbook"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 10
+        versionName = "1.0.0"
     }
 
     buildFeatures {
@@ -30,7 +30,10 @@ android {
 }
 
 kotlin {
-    jvmToolchain(17)
+    // Compile for Java 17 with whatever JDK (17 or newer) runs Gradle: no toolchain download.
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
 }
 
 dependencies {

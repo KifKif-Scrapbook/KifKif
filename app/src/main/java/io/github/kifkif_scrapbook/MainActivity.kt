@@ -216,6 +216,8 @@ fun KifKifApp(
     var addTape by remember { mutableStateOf("") }
     var addSticker by remember { mutableStateOf("") }
     var editTape by remember { mutableStateOf("") }
+    /** Type chosen in the edit window: an item can be turned into another type. */
+    var editKind by remember { mutableStateOf("Note") }
     var editSticker by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     var eventDate by remember { mutableStateOf(LocalDate.now().toString()) }
@@ -331,10 +333,15 @@ fun KifKifApp(
     LaunchedEffect(Unit) { cleanUnusedPhotos(context, entries) }
 
     val hand = handFont()
+    // Shown once per session if saved items couldn't be fully read (see StorageHealth).
+    var damageNoticeSeen by remember { mutableStateOf(false) }
     MaterialTheme(
         colorScheme = lightColorScheme(
             primary = coral, secondary = lilac, background = paper,
-            surface = Color.White, onBackground = ink, onSurface = ink
+            surface = Color.White, onBackground = ink, onSurface = ink,
+            // Dialogs and menus on cream paper (instead of Material's default lavender).
+            surfaceContainerHigh = PaperCream, surfaceContainer = PaperCream,
+            surfaceContainerHighest = PaperCream, surfaceContainerLow = PaperCream
         ),
         // The chosen font applies to every screen, dialog and button.
         typography = remember(hand) { kifkifTypography(hand) }
@@ -495,7 +502,11 @@ fun KifKifApp(
                 }
             }
         ) { padding ->
-            if (showSettings) SettingsScreen(onClose = { showSettings = false }, modifier = Modifier.padding(padding))
+            if (showSettings) SettingsScreen(
+                onClose = { showSettings = false },
+                modifier = Modifier.padding(padding),
+                onDataChanged = { entries = loadEntries(context) }
+            )
             else when (tab) {
                 0 -> CollectionView(
                     entries = entries,
@@ -579,7 +590,7 @@ fun KifKifApp(
                                 kind = addKind,
                                 title = title.trim(),
                                 detail = detail.trim(),
-                                uri = if (addKind == "Photo") "" else link.trim(),
+                                uri = if (addKind == "Photo") "" else cleanLink(link),
                                 photos = addPhotos,
                                 eventDate = if (addKind == "Event") eventDate.trim() else "",
                                 eventTime = if (addKind == "Event") eventTime.trim() else "",
@@ -593,6 +604,20 @@ fun KifKifApp(
                     }) { Text("Save") }
                 },
                 dismissButton = { TextButton(onClick = { showAdd = false }) { Text("Cancel") } }
+            )
+        }
+
+        if (StorageHealth.damagedCopy != null && !damageNoticeSeen) {
+            AlertDialog(
+                onDismissRequest = { damageNoticeSeen = true },
+                title = { Text("Some items couldn't be read") },
+                text = {
+                    Text(
+                        "KifKif kept an untouched copy of your saved data, so nothing is erased. " +
+                            "If items are missing, you can restore a backup from Settings."
+                    )
+                },
+                confirmButton = { TextButton(onClick = { damageNoticeSeen = true }) { Text("OK") } }
             )
         }
 
@@ -662,9 +687,7 @@ fun KifKifApp(
                         }
                         if (entry.detail.isNotBlank()) Text(entry.detail)
                         PhotoGallery(entry.photos)
-                        if (entry.kind != "Photo" && entry.uri.isNotBlank()) {
-                            Text(entry.uri, color = Color(0xFF5369B2))
-                        }
+                        if (entry.kind != "Photo" && entry.uri.isNotBlank()) LinkPill(entry.uri)
                         Text("Saved on this device", color = Color.Gray, style = MaterialTheme.typography.labelSmall)
                     }
                 },
@@ -680,15 +703,14 @@ fun KifKifApp(
                             editEventDate = entry.eventDate
                             editEventTime = entry.eventTime
                             editPhotoError = ""
+                            editKind = entry.kind
                             editingEntry = entry
                             selected = null
                         }) { Text("Edit") }
-                        if (entry.uri.startsWith("http")) {
-                            TextButton(onClick = {
-                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(entry.uri))) }
-                                selected = null
-                            }) { Text("Open link") }
+                        if (entry.kind == "Place") {
+                            TextButton(onClick = { openInMaps(context, entry) }) { Text("Maps") }
                         }
+                        TextButton(onClick = { shareItem(context, entry) }) { Text("Share") }
                     }
                 },
                 dismissButton = {
@@ -703,17 +725,19 @@ fun KifKifApp(
                 title = { Text("Edit item") },
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        // The type can be changed (e.g. a photo with a link becomes a place).
+                        KindPicker(selectedKind = editKind, onChange = { editKind = it })
                         OutlinedTextField(
                             value = editTitle,
                             onValueChange = { editTitle = it },
-                            label = { Text(if (entry.kind == "Photo") "Caption (optional)" else "Title") },
+                            label = { Text(if (editKind == "Photo") "Caption (optional)" else "Title") },
                             singleLine = true
                         )
-                        if (entry.kind == "Link" || entry.kind == "Place") {
+                        if (editKind == "Link" || editKind == "Place") {
                             OutlinedTextField(
                                 value = editUri,
                                 onValueChange = { editUri = it },
-                                label = { Text(if (entry.kind == "Link") "URL" else "Maps link or address") }
+                                label = { Text(if (editKind == "Link") "URL" else "Maps link or address") }
                             )
                         }
                         PhotoPickerRow(
@@ -724,7 +748,7 @@ fun KifKifApp(
                             onMakeCover = { path -> editPhotos = listOf(path) + (editPhotos - path) }
                         )
                         if (editPhotoError.isNotBlank()) Text(editPhotoError, color = MaterialTheme.colorScheme.error)
-                        if (entry.kind == "Event") {
+                        if (editKind == "Event") {
                             OutlinedButton(onClick = {
                                 val current = runCatching { LocalDate.parse(editEventDate) }.getOrDefault(LocalDate.now())
                                 DatePickerDialog(
@@ -753,16 +777,17 @@ fun KifKifApp(
                 },
                 confirmButton = {
                     TextButton(onClick = {
-                        if (entry.kind == "Photo" && editPhotos.isEmpty()) {
+                        if (editKind == "Photo" && editPhotos.isEmpty()) {
                             editPhotoError = "A photo item needs at least one photo."
-                        } else if (editTitle.isNotBlank() || entry.kind == "Photo") {
+                        } else if (editTitle.isNotBlank() || editKind == "Photo") {
                             val updated = entry.copy(
                                 title = editTitle.trim(),
                                 detail = editDetail.trim(),
-                                uri = if (entry.kind == "Photo") "" else editUri.trim(),
+                                kind = editKind,
+                                uri = cleanLink(editUri),
                                 photos = editPhotos,
-                                eventDate = if (entry.kind == "Event") editEventDate.trim() else entry.eventDate,
-                                eventTime = if (entry.kind == "Event") editEventTime.trim() else entry.eventTime,
+                                eventDate = if (editKind == "Event") editEventDate.trim().ifBlank { LocalDate.now().toString() } else entry.eventDate,
+                                eventTime = if (editKind == "Event") editEventTime.trim() else entry.eventTime,
                                 tape = editTape,
                                 sticker = editSticker
                             )
@@ -874,32 +899,58 @@ internal fun EventCalendar(
         Text(formatEventDate(selectedDate.toString()), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         if (selectedEvents.isEmpty()) {
             Surface(shape = RoundedCornerShape(16.dp), color = Color.White) {
-                Text("No events on this day yet ✨", modifier = Modifier.fillMaxWidth().padding(16.dp), color = Color.Gray)
+                Text("No events on this day yet", modifier = Modifier.fillMaxWidth().padding(16.dp), color = Color.Gray)
             }
         } else {
-            selectedEvents.forEach { event ->
-                Surface(
-                    onClick = { onSelect(event) },
-                    shape = RoundedCornerShape(16.dp),
-                    color = Color.White
-                ) {
-                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        ComposeImage(
-                            painter = painterResource(R.drawable.icon_events_line),
-                            contentDescription = null,
-                            colorFilter = iconColorFilter(),
-                            modifier = Modifier.size(26.dp)
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(event.title, fontWeight = FontWeight.Bold)
-                            if (event.eventTime.isNotBlank()) Text(event.eventTime, color = Color.Gray, style = MaterialTheme.typography.bodySmall)
-                            if (event.detail.isNotBlank()) Text(event.detail, color = Color.Gray, style = MaterialTheme.typography.bodySmall, maxLines = 2)
-                        }
-                        Text("›", color = coral, style = MaterialTheme.typography.titleLarge)
-                    }
-                }
+            selectedEvents.forEach { event -> EventRow(event, showDate = false) { onSelect(event) } }
+        }
+
+        // Every event of the month shown above, in date order.
+        val monthEvents = eventEntries
+            .filter { YearMonth.from(LocalDate.parse(it.eventDate)) == month }
+            .sortedWith(compareBy({ it.eventDate }, { it.eventTime }))
+        Text(
+            "This month",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(top = 8.dp)
+        )
+        if (monthEvents.isEmpty()) {
+            Surface(shape = RoundedCornerShape(16.dp), color = Color.White) {
+                Text("No events this month", modifier = Modifier.fillMaxWidth().padding(16.dp), color = Color.Gray)
             }
+        } else {
+            monthEvents.forEach { event -> EventRow(event, showDate = true) { onSelect(event) } }
+        }
+    }
+}
+
+/** One event in the calendar lists: icon, title, date (optional) and time, a bit of its note. */
+@Composable
+private fun EventRow(event: Entry, showDate: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = Color.White
+    ) {
+        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            ComposeImage(
+                painter = painterResource(R.drawable.icon_events_line),
+                contentDescription = null,
+                colorFilter = iconColorFilter(),
+                modifier = Modifier.size(26.dp)
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(event.title, fontWeight = FontWeight.Bold)
+                val whenText = listOfNotNull(
+                    if (showDate) formatEventDate(event.eventDate) else null,
+                    event.eventTime.takeIf { it.isNotBlank() }
+                ).joinToString(" · ")
+                if (whenText.isNotBlank()) Text(whenText, color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                if (event.detail.isNotBlank()) Text(event.detail, color = Color.Gray, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+            }
+            Text("›", color = coral, style = MaterialTheme.typography.titleLarge)
         }
     }
 }
@@ -908,10 +959,6 @@ internal fun EventCalendar(
 @Composable
 private fun FriendEntryDialog(entry: Entry, friendName: String, onClose: () -> Unit) {
     val context = LocalContext.current
-    // Links come from the other phone: only offer to open normal web addresses.
-    val webLink = entry.uri.takeIf { entry.kind != "Photo" }
-        ?.let { runCatching { Uri.parse(it.trim()) }.getOrNull() }
-        ?.takeIf { it.scheme.equals("https", ignoreCase = true) || it.scheme.equals("http", ignoreCase = true) }
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text(entry.title) },
@@ -926,18 +973,17 @@ private fun FriendEntryDialog(entry: Entry, friendName: String, onClose: () -> U
                 }
                 if (entry.detail.isNotBlank()) Text(entry.detail)
                 PhotoGallery(entry.photos)
-                if (entry.kind != "Photo" && entry.uri.isNotBlank()) {
-                    Text(entry.uri, color = Color(0xFF5369B2))
-                }
+                // Links come from the other phone: the pill only opens normal web addresses.
+                if (entry.kind != "Photo" && entry.uri.isNotBlank()) LinkPill(entry.uri)
                 Text(if (friendName.isNotBlank()) "From $friendName" else "From your friend", color = Color.Gray, style = MaterialTheme.typography.labelSmall)
             }
         },
         confirmButton = {
-            if (webLink != null) {
-                TextButton(onClick = {
-                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, webLink)) }
-                    onClose()
-                }) { Text("Open link") }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (entry.kind == "Place") {
+                    TextButton(onClick = { openInMaps(context, entry) }) { Text("Maps") }
+                }
+                TextButton(onClick = { shareItem(context, entry) }) { Text("Share") }
             }
         },
         dismissButton = { TextButton(onClick = onClose) { Text("Close") } }
@@ -988,15 +1034,43 @@ private fun FriendCollection(modifier: Modifier = Modifier) {
     selected?.let { entry -> FriendEntryDialog(entry, friendName = name, onClose = { selected = null }) }
 }
 
-internal fun loadEntries(context: Context): List<Entry> {
-    val raw = context.getSharedPreferences("kifkif_entries", Context.MODE_PRIVATE).getString("entries", "[]") ?: "[]"
-    return runCatching {
-        val array = JSONArray(raw)
-        (0 until array.length()).map { i -> entryFromJson(array.getJSONObject(i)) }
-    }.getOrDefault(emptyList())
+/**
+ * Set when the saved items couldn't be fully read. The untouched saved data was copied
+ * to `files/recovery/` first, so nothing is lost even if the user keeps using the app.
+ */
+object StorageHealth {
+    var damagedCopy by mutableStateOf<String?>(null)
 }
 
-private fun saveEntries(context: Context, entries: List<Entry>) {
+internal fun loadEntries(context: Context): List<Entry> {
+    val raw = context.getSharedPreferences("kifkif_entries", Context.MODE_PRIVATE).getString("entries", "[]") ?: "[]"
+    val array = runCatching { JSONArray(raw) }.getOrNull()
+    if (array == null) {
+        keepDamagedCopy(context, raw)
+        return emptyList()
+    }
+    // Keep every readable item; if any can't be read, keep a copy of the original data too.
+    var unreadable = 0
+    val entries = (0 until array.length()).mapNotNull { i ->
+        runCatching { entryFromJson(array.getJSONObject(i)) }.getOrNull().also { if (it == null) unreadable++ }
+    }
+    if (unreadable > 0) keepDamagedCopy(context, raw)
+    return entries
+}
+
+/** Copies the saved data, as it is, to `files/recovery/` (once per distinct content). */
+private fun keepDamagedCopy(context: Context, raw: String) {
+    runCatching {
+        val dir = File(context.filesDir, "recovery").apply { mkdirs() }
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
+        val name = "entries-" + digest.take(8).joinToString("") { "%02x".format(it) } + ".json"
+        val file = File(dir, name)
+        if (!file.exists()) file.writeText(raw)
+        StorageHealth.damagedCopy = name
+    }
+}
+
+internal fun saveEntries(context: Context, entries: List<Entry>) {
     val array = JSONArray()
     entries.forEach { e -> array.put(e.toJson()) }
     context.getSharedPreferences("kifkif_entries", Context.MODE_PRIVATE)

@@ -473,6 +473,7 @@ class LanSync private constructor(context: Context) {
         val message = when (e) {
             is NotForThisPairing ->
                 "Your friend's phone uses a different pairing. Unpair on both phones and pair again."
+            is CollectionTooLarge -> e.userMessage
             is FormatMismatch -> "Your phones have different KifKif versions. Update KifKif on both phones to keep syncing."
             is OlderSnapshot -> "Nothing new from your friend."
             is OwnSnapshot -> "Something went wrong (received this phone's own collection)."
