@@ -87,7 +87,12 @@ data class Entry(
     val photos: List<String> = emptyList(),
     /** Chosen tape / sticker by drawing name: "" = automatic, "none" = none (see CollectionUi). */
     val tape: String = "",
-    val sticker: String = ""
+    val sticker: String = "",
+    /**
+     * Position in the user's arrangement: higher = shown first. Starts at the creation
+     * time, so new items go on top; dragging a card reassigns positions within its type.
+     */
+    val pos: Long = created
 )
 
 /** How an item is saved on the phone (also used for the friend's copy). */
@@ -97,6 +102,7 @@ internal fun Entry.toJson(): JSONObject = JSONObject().apply {
     put("eventDate", eventDate); put("eventTime", eventTime)
     put("photos", JSONArray().apply { photos.forEach { put(it) } })
     put("tape", tape); put("sticker", sticker)
+    put("pos", pos)
 }
 
 /**
@@ -119,7 +125,8 @@ internal fun entryFromJson(o: JSONObject): Entry {
         eventDate = o.optString("eventDate"), eventTime = o.optString("eventTime"),
         photos = photos.take(MAX_PHOTOS),
         tape = o.optString("tape"),
-        sticker = o.optString("sticker")
+        sticker = o.optString("sticker"),
+        pos = o.optLong("pos", 0L).takeIf { it > 0L } ?: o.optLong("created")
     )
 }
 
@@ -128,6 +135,8 @@ class MainActivity : ComponentActivity() {
     private val shared = mutableStateOf<SharedContent?>(null)
     /** Set when KifKif is opened from the "new things" notification: show the Friend tab. */
     private val openFriendTab = mutableStateOf(false)
+    /** A sync file from the friend (sync from afar), waiting to be opened. */
+    private val syncFile = mutableStateOf<Uri?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -136,10 +145,13 @@ class MainActivity : ComponentActivity() {
         // Opened from another app's share menu (not when Android recreates the screen).
         if (savedInstanceState == null && Share.isShare(intent)) shared.value = Share.read(intent)
         if (savedInstanceState == null) openFriendTab.value = opensFriend(intent)
+        if (savedInstanceState == null) syncFile.value = Share.syncFileUri(intent)
         setContent {
             KifKifApp(
                 shared = shared.value,
                 onSharedHandled = { shared.value = null },
+                syncFile = syncFile.value,
+                onSyncFileHandled = { syncFile.value = null },
                 openFriendTab = openFriendTab.value,
                 onFriendTabOpened = { openFriendTab.value = false }
             )
@@ -152,6 +164,7 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         if (Share.isShare(intent)) shared.value = Share.read(intent)
         if (opensFriend(intent)) openFriendTab.value = true
+        Share.syncFileUri(intent)?.let { syncFile.value = it }
     }
 
     private fun opensFriend(intent: Intent?) =
@@ -185,6 +198,8 @@ internal val paper = Color(0xFFFFFBF5)
 fun KifKifApp(
     shared: SharedContent? = null,
     onSharedHandled: () -> Unit = {},
+    syncFile: Uri? = null,
+    onSyncFileHandled: () -> Unit = {},
     openFriendTab: Boolean = false,
     onFriendTabOpened: () -> Unit = {}
 ) {
@@ -286,6 +301,21 @@ fun KifKifApp(
     // Not paired (anymore): leave the Friend tab if it was open.
     LaunchedEffect(io.github.kifkif_scrapbook.sync.PairingState.isPaired) {
         if (!io.github.kifkif_scrapbook.sync.PairingState.isPaired && tab == 1) tab = 0
+    }
+
+    // A sync file from the friend (sync from afar): open it, then show their collection.
+    var syncFileMessage by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(syncFile) {
+        val uri = syncFile ?: return@LaunchedEffect
+        val result = runCatching { io.github.kifkif_scrapbook.sync.SyncFile.open(context, uri) }
+        onSyncFileHandled()
+        result
+            .onSuccess { added ->
+                tab = 1
+                showSettings = false
+                syncFileMessage = if (added > 0) "Collection updated: $added new." else "Collection updated."
+            }
+            .onFailure { syncFileMessage = io.github.kifkif_scrapbook.sync.SyncFile.message(it) }
     }
 
     // Opened from the "new things" notification: go to the Friend tab.
@@ -521,7 +551,11 @@ fun KifKifApp(
                     selectedIds = selectedIds,
                     calendarDate = calendarSelectedDate,
                     onCalendarDateChange = { calendarSelectedDate = it },
-                    modifier = Modifier.padding(padding)
+                    modifier = Modifier.padding(padding),
+                    // Long-press and move a card to arrange it within its type (saved on drop, synced).
+                    onMove = { fromId, toId -> entries = moveEntry(entries, fromId, toId) },
+                    onMoveDone = { saveEntries(context, entries) },
+                    dragEnabled = !selecting
                 )
                 1 -> FriendCollection(Modifier.padding(padding))
                 else -> ConnectScreen(Modifier.padding(padding))
@@ -604,6 +638,15 @@ fun KifKifApp(
                     }) { Text("Save") }
                 },
                 dismissButton = { TextButton(onClick = { showAdd = false }) { Text("Cancel") } }
+            )
+        }
+
+        syncFileMessage?.let { message ->
+            AlertDialog(
+                onDismissRequest = { syncFileMessage = null },
+                title = { Text("Sync file") },
+                text = { Text(message) },
+                confirmButton = { TextButton(onClick = { syncFileMessage = null }) { Text("OK") } }
             )
         }
 
@@ -1032,6 +1075,26 @@ private fun FriendCollection(modifier: Modifier = Modifier) {
         modifier = modifier
     )
     selected?.let { entry -> FriendEntryDialog(entry, friendName = name, onClose = { selected = null }) }
+}
+
+/**
+ * Moves the item [fromId] to the place of [toId] (same type only). The type's position
+ * values are kept and handed out again in the new order, so items of other types and
+ * newer items (which get higher positions) are not affected.
+ */
+internal fun moveEntry(entries: List<Entry>, fromId: String, toId: String): List<Entry> {
+    val from = entries.firstOrNull { it.id == fromId } ?: return entries
+    val to = entries.firstOrNull { it.id == toId } ?: return entries
+    if (from.kind != to.kind || from.id == to.id) return entries
+    val sameType = entries.filter { it.kind == from.kind }.sortedByDescending { it.pos }.toMutableList()
+    val fromIndex = sameType.indexOfFirst { it.id == fromId }
+    val toIndex = sameType.indexOfFirst { it.id == toId }
+    sameType.add(toIndex, sameType.removeAt(fromIndex))
+    // Same slots, highest first; strictly decreasing even if two items shared a position.
+    val slots = sameType.map { it.pos }.sortedDescending().toMutableList()
+    for (i in 1 until slots.size) if (slots[i] >= slots[i - 1]) slots[i] = slots[i - 1] - 1
+    val newPos = sameType.mapIndexed { i, e -> e.id to slots[i] }.toMap()
+    return entries.map { e -> newPos[e.id]?.let { e.copy(pos = it) } ?: e }
 }
 
 /**

@@ -105,6 +105,7 @@ object Snapshot {
                     o.put("photos", names)
                     if (e.tape.isNotEmpty()) o.put("tape", e.tape)
                     if (e.sticker.isNotEmpty()) o.put("sticker", e.sticker)
+                    o.put("pos", e.pos) // the sender's arrangement (optional field)
                     if (e.kind != "Photo") o.put("uri", e.uri) // e.g. a link's address
                     array.put(o)
                 }
@@ -218,7 +219,8 @@ object Snapshot {
                     photos = entryPhotos,
                     // Decoration names: optional, plain names only (unknown ones just show nothing).
                     tape = e.optString("tape").takeIf { DECO_NAME.matches(it) }.orEmpty(),
-                    sticker = e.optString("sticker").takeIf { DECO_NAME.matches(it) }.orEmpty()
+                    sticker = e.optString("sticker").takeIf { DECO_NAME.matches(it) }.orEmpty(),
+                    pos = e.optLong("pos", 0L).takeIf { it > 0L } ?: e.optLong("created")
                 )
             }
             // Each entry once (the Friend tab needs unique ids).

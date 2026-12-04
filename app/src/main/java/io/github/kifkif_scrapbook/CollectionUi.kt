@@ -8,6 +8,11 @@ import android.net.Uri
 import androidx.compose.animation.animateContentSize
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import android.os.SystemClock
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridItemScope
+import androidx.compose.ui.draw.scale
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyStaggeredGridState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.shape.CircleShape
@@ -118,7 +123,16 @@ internal fun CollectionView(
     selectedIds: Set<String> = emptySet(),
     calendarDate: LocalDate,
     onCalendarDateChange: (LocalDate) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /**
+     * Arranging (the user's own collection only; null = read-only): long-press and move a
+     * card to drag it within its type. [onMove] is called while dragging, [onMoveDone] on drop.
+     * A long-press released without moving calls [onLongPress] (multi-select) instead.
+     */
+    onMove: ((fromId: String, toId: String) -> Unit)? = null,
+    onMoveDone: () -> Unit = {},
+    /** False while selecting: dragging is paused so the two gestures never mix. */
+    dragEnabled: Boolean = true
 ) {
     val hand = handFont()
     // Which sections are folded in the All view (remembered while the app is open).
@@ -141,7 +155,50 @@ internal fun CollectionView(
 
         val visible = entries
             .filter { shelf.kind == null || it.kind == shelf.kind }
-            .sortedByDescending { it.created }
+            .sortedByDescending { it.pos }
+        val byId = visible.associateBy { it.id }
+
+        // Drag-to-reorder: only between cards of the same type (section banners are not targets).
+        val movedDuringDrag = remember { mutableStateOf(false) }
+        val lastDragEnd = remember { mutableStateOf(0L) }
+        val reorderState = rememberReorderableLazyStaggeredGridState(lazyStaggeredGridState = gridState) { from, to ->
+            val a = byId[from.key as? String]
+            val b = byId[to.key as? String]
+            if (onMove != null && a != null && b != null && a.kind == b.kind) {
+                movedDuringDrag.value = true
+                onMove(a.id, b.id)
+            }
+        }
+
+        /** A card of the wall: draggable on the user's own collection, plain on the friend's. */
+        @Composable
+        fun LazyStaggeredGridItemScope.Card(entry: Entry) {
+            // A tap right after a drag isn't a real tap: ignore it.
+            val click = { if (SystemClock.uptimeMillis() - lastDragEnd.value > 400) onSelect(entry) }
+            if (onMove == null) {
+                PaperCard(entry, isNew = entry.id in newIds, isSelected = entry.id in selectedIds, onClick = click, onLongPress = { onLongPress(entry) })
+            } else {
+                ReorderableItem(reorderState, key = entry.id) { isDragging ->
+                    PaperCard(
+                        entry,
+                        isNew = entry.id in newIds,
+                        isSelected = entry.id in selectedIds,
+                        onClick = click,
+                        // While selecting, long-press keeps its selection role; otherwise the drag handle decides.
+                        onLongPress = if (dragEnabled) null else ({ onLongPress(entry) }),
+                        lifted = isDragging,
+                        handle = Modifier.longPressDraggableHandle(
+                            enabled = dragEnabled,
+                            onDragStarted = { movedDuringDrag.value = false },
+                            onDragStopped = {
+                                lastDragEnd.value = SystemClock.uptimeMillis()
+                                if (movedDuringDrag.value) onMoveDone() else onLongPress(entry)
+                            }
+                        )
+                    )
+                }
+            }
+        }
 
         when {
             shelf == Shelf.Events ->
@@ -174,15 +231,11 @@ internal fun CollectionView(
                             }
                         }
                         if (!isCollapsed) {
-                            items(inSection, key = { it.id }) { entry ->
-                                PaperCard(entry, isNew = entry.id in newIds, isSelected = entry.id in selectedIds, onClick = { onSelect(entry) }, onLongPress = { onLongPress(entry) })
-                            }
+                            items(inSection, key = { it.id }) { entry -> Card(entry) }
                         }
                     }
                 } else {
-                    items(visible, key = { it.id }) { entry ->
-                        PaperCard(entry, isNew = entry.id in newIds, isSelected = entry.id in selectedIds, onClick = { onSelect(entry) }, onLongPress = { onLongPress(entry) })
-                    }
+                    items(visible, key = { it.id }) { entry -> Card(entry) }
                 }
             }
         }
@@ -385,11 +438,16 @@ internal fun PaperCard(
     isNew: Boolean = false,
     isSelected: Boolean = false,
     onClick: () -> Unit,
-    onLongPress: () -> Unit
+    /** null when long-press is handled by [handle] (drag to arrange). */
+    onLongPress: (() -> Unit)?,
+    /** True while the card is being dragged: slightly bigger, as if picked up. */
+    lifted: Boolean = false,
+    handle: Modifier = Modifier
 ) {
-    val deco = remember(entry.id, entry.kind, entry.tape, entry.sticker) { decorationFor(entry) }
+    val decoVersion = AppSettings.decoVersion
+    val deco = remember(entry.id, entry.kind, entry.tape, entry.sticker, decoVersion) { decorationFor(entry) }
 
-    Box(Modifier.rotate(deco.cardTilt)) {
+    Box(Modifier.rotate(deco.cardTilt).scale(if (lifted) 1.04f else 1f)) {
         // Several photos: a second print peeks out behind, like a little stack.
         if (entry.photos.size > 1) {
             Surface(
@@ -406,6 +464,7 @@ internal fun PaperCard(
             modifier = Modifier
                 .padding(top = TAPE_OVERHANG, end = STICKER_OVERHANG)
                 .fillMaxWidth()
+                .then(handle)
                 .combinedClickable(onClick = onClick, onLongClick = onLongPress),
             shape = RoundedCornerShape(6.dp),
             color = PaperCream,
@@ -672,7 +731,18 @@ internal class CardDecoration(
 internal val TAPE_CHOICES: Map<String, Int> = linkedMapOf(
     "tape_clouds" to R.drawable.tape_clouds, "tape_dots" to R.drawable.tape_dots,
     "tape2" to R.drawable.tape2, "tape_teal" to R.drawable.tape_teal,
-    "tape_kraft" to R.drawable.tape_kraft, "tape_sage" to R.drawable.tape_sage
+    "tape_kraft" to R.drawable.tape_kraft, "tape_sage" to R.drawable.tape_sage,
+    "tape_green" to R.drawable.tape_green, "tape_sky" to R.drawable.tape_sky,
+    "tape_blush" to R.drawable.tape_blush, "tape_sparkles" to R.drawable.tape_sparkles
+)
+
+/** Stickers used automatically on each type until the user changes it in Settings. */
+internal val DEFAULT_STICKERS: Map<String, List<String>> = mapOf(
+    "Photo" to listOf("doodle_flower", "flow_1", "fleur3"),
+    "Place" to listOf("palnte1", "doodle_leaf", "vert2"),
+    "Event" to listOf("doodle_sparkles", "dessin_6", "etoile2"),
+    "Link" to listOf("musique", "rose", "ruban"),
+    "Note" to listOf("dessin_2", "etoile2", "rose")
 )
 
 /** Stickers that can be chosen for an item, by name. */
@@ -707,26 +777,19 @@ internal fun decorationFor(entry: Entry): CardDecoration {
 
 /** Picks a tape and a sticker suited to the entry type; the same card always gets the same look. */
 private fun autoDecoration(kind: String, seed: Int): CardDecoration {
-    // Available tapes (their proportions are read from the image files).
-    val tapes = listOf(
-        R.drawable.tape_clouds, R.drawable.tape_dots, R.drawable.tape2,
-        R.drawable.tape_teal, R.drawable.tape_kraft, R.drawable.tape_sage
-    )
-    val stickers = when (kind) {
-        "Photo" -> listOf(R.drawable.doodle_flower, R.drawable.flow_1, R.drawable.fleur3)
-        "Place" -> listOf(R.drawable.palnte1, R.drawable.doodle_leaf, R.drawable.vert2)
-        "Event" -> listOf(R.drawable.doodle_sparkles, R.drawable.dessin_6, R.drawable.etoile2)
-        "Link" -> listOf(R.drawable.musique, R.drawable.rose, R.drawable.ruban)
-        else -> listOf(R.drawable.dessin_2, R.drawable.etoile2, R.drawable.rose) // Note
-    }
+    // Tapes and stickers allowed for this type in Settings (in a fixed order, so a card keeps its look).
+    val allowedTapes = AppSettings.allowedTapes(kind)
+    val tapes = TAPE_CHOICES.filterKeys { it in allowedTapes }.values.toList()
+    val allowedStickers = AppSettings.allowedStickers(kind)
+    val stickers = STICKER_CHOICES.filterKeys { it in allowedStickers }.values.toList()
     val n = seed.toLong() and 0xffffffffL // never negative
     // Like a real scrapbook, not every card gets everything:
     // ~half get a tape, ~a third get a sticker, the rest stay plain.
     val style = (n / 13) % 10
-    val tape = tapes[(n % tapes.size).toInt()]
+    val tape = if (tapes.isEmpty()) null else tapes[(n % tapes.size).toInt()]
     return CardDecoration(
         tape = if (style < 5) tape else null,
-        sticker = if (style in 5..7) stickers[((n / 7) % stickers.size).toInt()] else null,
+        sticker = if (style in 5..7 && stickers.isNotEmpty()) stickers[((n / 7) % stickers.size).toInt()] else null,
         tapeTilt = ((n / 31) % 7).toFloat() - 3f,          // -3° … +3°
         stickerTilt = ((n / 211) % 17).toFloat() - 8f,     // -8° … +8°
         cardTilt = (((n / 1009) % 5).toFloat() - 2f) * 0.35f // -0.7° … +0.7°
@@ -819,6 +882,23 @@ private fun DecorationRow(choices: Map<String, Int>, selected: String, onSelect:
         DecorationOption(selected == DECO_NONE, { onSelect(DECO_NONE) }) { Text("None", fontSize = 13.sp, color = ink) }
         choices.forEach { (name, res) ->
             DecorationOption(selected == name, { onSelect(name) }) {
+                if (wide) TapeStrip(res, Modifier.width(64.dp))
+                else Image(painter = painterResource(res), contentDescription = null, modifier = Modifier.size(32.dp))
+            }
+        }
+    }
+}
+
+/** Like [DecorationRow], but several drawings can be ticked (Settings → Decorations by type). */
+@Composable
+internal fun MultiDecorationRow(choices: Map<String, Int>, selected: Set<String>, wide: Boolean, onToggle: (String) -> Unit) {
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        choices.forEach { (name, res) ->
+            DecorationOption(name in selected, { onToggle(name) }) {
                 if (wide) TapeStrip(res, Modifier.width(64.dp))
                 else Image(painter = painterResource(res), contentDescription = null, modifier = Modifier.size(32.dp))
             }

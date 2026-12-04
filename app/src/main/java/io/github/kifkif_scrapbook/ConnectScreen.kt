@@ -67,6 +67,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.PickVisualMediaRequest
 import io.github.kifkif_scrapbook.sync.FriendStore
+import io.github.kifkif_scrapbook.sync.CollectionTooLarge
+import io.github.kifkif_scrapbook.sync.SyncFile
 import io.github.kifkif_scrapbook.sync.LanStatus
 import io.github.kifkif_scrapbook.sync.SyncStatus
 import io.github.kifkif_scrapbook.sync.LanSync
@@ -174,6 +176,7 @@ fun ConnectScreen(modifier: Modifier = Modifier) {
                 }
                 Spacer(Modifier.height(4.dp))
                 SyncCard(lan)
+                FromAfarCard()
                 TextButton(onClick = { askUnpair = true }) { Text("Unpair", color = Color.Gray) }
             }
 
@@ -427,6 +430,61 @@ private fun SyncCard(lan: LanSync) {
                 ) { Text("Try again") }
                 else -> Unit
             }
+        }
+    }
+}
+
+/**
+ * Sync from afar: send this phone's collection as an encrypted file through any app,
+ * or open the file the friend sent.
+ */
+@Composable
+private fun FromAfarCard() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    val openFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            busy = true
+            message = runCatching { SyncFile.open(context, uri) }
+                .fold({ if (it > 0) "Collection updated: $it new." else "Collection updated." }, { SyncFile.message(it) })
+            busy = false
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = PaperCream,
+        shadowElevation = 2.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("From afar", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = ink)
+            Text("Not on the same Wi-Fi? Send your collection as a file only your friend can open.", color = Color.Gray, style = MaterialTheme.typography.bodyMedium)
+            Button(
+                enabled = !busy,
+                onClick = {
+                    scope.launch {
+                        busy = true
+                        message = ""
+                        runCatching { SyncFile.create(context) }
+                            .onSuccess { runCatching { SyncFile.share(context, it) } }
+                            .onFailure { message = if (it is CollectionTooLarge) it.userMessage else "Couldn't create the file." }
+                        busy = false
+                    }
+                },
+                shape = RoundedCornerShape(50),
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(if (busy) "Preparing…" else "Send my collection") }
+            OutlinedButton(
+                enabled = !busy,
+                onClick = { openFile.launch(arrayOf("*/*")) },
+                shape = RoundedCornerShape(50),
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Open a sync file") }
+            if (message.isNotBlank()) Text(message, color = coral, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

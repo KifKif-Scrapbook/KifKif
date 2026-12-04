@@ -96,6 +96,10 @@ object AppSettings {
     var font by mutableStateOf(DEFAULT_FONT)
         private set
 
+    /** Changes whenever the decorations allowed per type change, so cards redraw. */
+    var decoVersion by mutableStateOf(0)
+        private set
+
     /** The Connect polaroid on this phone (not synced): a photo path and a caption ("" = defaults). */
     var polaroidPhoto by mutableStateOf("")
         private set
@@ -156,6 +160,30 @@ object AppSettings {
     fun chooseBackground(key: String) {
         background = key
         prefs?.edit()?.putString("background", key)?.apply()
+    }
+
+    /** Tapes the automatic decoration may use on items of [kind] (drawing names). */
+    fun allowedTapes(kind: String): Set<String> =
+        prefs?.getStringSet("deco_tapes_$kind", null)?.toSet() ?: TAPE_CHOICES.keys
+
+    /** Stickers the automatic decoration may use on items of [kind] (drawing names). */
+    fun allowedStickers(kind: String): Set<String> =
+        prefs?.getStringSet("deco_stickers_$kind", null)?.toSet() ?: DEFAULT_STICKERS[kind].orEmpty().toSet()
+
+    fun chooseAllowedTapes(kind: String, names: Set<String>) {
+        prefs?.edit()?.putStringSet("deco_tapes_$kind", names)?.apply()
+        decoVersion++
+    }
+
+    fun chooseAllowedStickers(kind: String, names: Set<String>) {
+        prefs?.edit()?.putStringSet("deco_stickers_$kind", names)?.apply()
+        decoVersion++
+    }
+
+    /** Back to the default automatic decorations for [kind]. */
+    fun resetDecorations(kind: String) {
+        prefs?.edit()?.remove("deco_tapes_$kind")?.remove("deco_stickers_$kind")?.apply()
+        decoVersion++
     }
 
     fun chooseFont(file: String) {
@@ -367,6 +395,36 @@ private fun BackupSetting(onDataChanged: () -> Unit) {
     }
 }
 
+/**
+ * "Decorations by type": for each item type, tick the tapes and stickers the automatic
+ * decoration may use. A decoration picked on an item itself always wins.
+ */
+@Composable
+private fun DecorationsByTypeSetting() {
+    val hand = handFont()
+    var kind by remember { mutableStateOf("Place") }
+    val version = AppSettings.decoVersion // read so the ticks refresh after a change
+    val tapes = remember(kind, version) { AppSettings.allowedTapes(kind) }
+    val stickers = remember(kind, version) { AppSettings.allowedStickers(kind) }
+
+    Text("Decorations by type", fontFamily = hand, fontSize = 20.sp, color = ink)
+    Text(
+        "Choose which tapes and stickers appear automatically on each type.",
+        fontSize = 13.sp,
+        color = ink.copy(alpha = 0.65f)
+    )
+    KindPicker(selectedKind = kind, onChange = { kind = it })
+    Text("Tapes", fontSize = 13.sp, color = ink.copy(alpha = 0.7f))
+    MultiDecorationRow(TAPE_CHOICES, tapes, wide = true) { name ->
+        AppSettings.chooseAllowedTapes(kind, if (name in tapes) tapes - name else tapes + name)
+    }
+    Text("Stickers", fontSize = 13.sp, color = ink.copy(alpha = 0.7f))
+    MultiDecorationRow(STICKER_CHOICES, stickers, wide = false) { name ->
+        AppSettings.chooseAllowedStickers(kind, if (name in stickers) stickers - name else stickers + name)
+    }
+    TextButton(onClick = { AppSettings.resetDecorations(kind) }) { Text("Reset $kind to default") }
+}
+
 /** "Sync automatically at home": switch + what it means, honestly. */
 @Composable
 private fun AutoSyncSetting() {
@@ -482,6 +540,9 @@ internal fun SettingsScreen(
 
         // Backup: save everything to one file, or restore it.
         BackupSetting(onDataChanged)
+
+        // Which tapes and stickers appear automatically on each type.
+        DecorationsByTypeSetting()
 
         // Backgrounds: small previews, tap to choose.
         Text("Background", fontFamily = hand, fontSize = 20.sp, color = ink)

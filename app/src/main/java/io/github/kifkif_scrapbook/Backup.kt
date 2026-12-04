@@ -177,7 +177,8 @@ object Backup {
                     eventTime = e.optString("eventTime").take(20),
                     photos = entryPhotos, // file names for now, real paths on restore
                     tape = e.optString("tape").takeIf { DECO_NAME.matches(it) }.orEmpty(),
-                    sticker = e.optString("sticker").takeIf { DECO_NAME.matches(it) }.orEmpty()
+                    sticker = e.optString("sticker").takeIf { DECO_NAME.matches(it) }.orEmpty(),
+                    pos = e.optLong("pos", 0L).takeIf { it > 0L } ?: e.optLong("created")
                 )
             }.distinctBy { it.id }
 

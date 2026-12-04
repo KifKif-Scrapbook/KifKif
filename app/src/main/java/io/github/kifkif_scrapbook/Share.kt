@@ -29,7 +29,20 @@ object Share {
 
     /** True if [intent] is something shared with KifKif. */
     fun isShare(intent: Intent?): Boolean =
-        intent?.action == Intent.ACTION_SEND || intent?.action == Intent.ACTION_SEND_MULTIPLE
+        (intent?.action == Intent.ACTION_SEND || intent?.action == Intent.ACTION_SEND_MULTIPLE) && syncFileUri(intent) == null
+
+    /**
+     * A sync file from the friend: a file opened with KifKif, or shared to it as a generic
+     * file. Returns its address, or null for anything else (text, links, photos).
+     */
+    fun syncFileUri(intent: Intent?): Uri? {
+        if (intent == null) return null
+        return when (intent.action) {
+            Intent.ACTION_VIEW -> intent.data?.takeIf { it.scheme == "content" }
+            Intent.ACTION_SEND -> if (intent.type == "application/octet-stream") parcelable(intent)?.takeIf { it.scheme == "content" } else null
+            else -> null
+        }
+    }
 
     /** Reads a share intent, keeping only what KifKif can safely use. */
     fun read(intent: Intent): SharedContent {

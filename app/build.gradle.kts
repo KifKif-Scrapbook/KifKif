@@ -15,8 +15,8 @@ android {
         applicationId = "io.github.kifkif_scrapbook"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "1.0.0"
+        versionCode = 11
+        versionName = "1.1.0"
     }
 
     buildFeatures {
@@ -39,6 +39,8 @@ kotlin {
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.activity:activity-compose:1.10.0")
+    // FileProvider, to share sync files (already used by the libraries above)
+    implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
@@ -47,5 +49,7 @@ dependencies {
     // QR codes for pairing (both Apache-2.0, F-Droid friendly)
     implementation("com.google.zxing:core:3.5.4")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+    // Drag-to-reorder for the card wall (Apache-2.0, F-Droid friendly; 2.4.x matches Compose 1.7)
+    implementation("sh.calvin.reorderable:reorderable:2.4.3")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
