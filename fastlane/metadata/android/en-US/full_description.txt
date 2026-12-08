@@ -1,0 +1,26 @@
+<p>KifKif is a cozy, hand-drawn scrapbook for two. Each of you keeps your own collection of places you want to visit, links worth sharing, photos, little notes and upcoming events, and you can browse each other's. 
+There's no account, no server and no ads: your phones talk to each other directly. You can also use it on your own, as a personal scrapbook.</p>
+
+<p><b>Kif-kif</b> is an Algerian expression meaning <i>"same same"</i>: what you say to someone you're completely in sync with. <i>"I found this cool place! Let's go, kif-kif!"</i></p>
+
+<p><b>Features</b></p>
+<ul>
+<li>A scrapbook wall of paper cards with washi tape and stickers, each item with up to three photos</li>
+<li>Filters by type, folding sections, and a calendar with the month's events</li>
+<li>Arrange your cards by long-pressing and moving them</li>
+<li>Choose the tape and sticker of each item, or which ones appear automatically on each type</li>
+<li>Save from any app: share a map place, a web page, a photo or some text to KifKif</li>
+<li>Open places in your maps app, share items, change an item's type</li>
+<li>Hand-drawn backgrounds and fonts, your name, and a polaroid of the two of you</li>
+<li>Backup and restore your whole scrapbook in one file</li>
+</ul>
+
+<p><b>Private by design</b></p>
+<ul>
+<li>Pair two phones once with a QR code (in person or over a video call)</li>
+<li>Sync on your Wi-Fi, end-to-end encrypted (AES-256-GCM); optional automatic sync at home with discreet notifications</li>
+<li>Sync from afar: send your collection as an encrypted file through any messenger; only your paired friend can open it</li>
+<li>No internet connection, no analytics, no trackers, no Google services</li>
+</ul>
+
+<p>Every tape, sticker, icon and background is hand-drawn. The illustrations are licensed CC BY-NC-SA 4.0; the code is GPL-3.0.</p>
