@@ -17,6 +17,14 @@ KifKif is a small Android app for two people. Each of you keeps a scrapbook of t
 
 You can also use it on your own, as a personal scrapbook ♥
 
+## 📱 Screenshots
+
+<p align="center">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.png" width="220" />
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/6.png" width="220" />
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" width="220" />
+</p>
+
 ### Why I made it
 
 I kept losing track of all the places I wanted to go with my special person, scattered across too many apps and accounts. I wanted one cozy place to keep them all, with no account, no tracking and especially **NO ADS**.
