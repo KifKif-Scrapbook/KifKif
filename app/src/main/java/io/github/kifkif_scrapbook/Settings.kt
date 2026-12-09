@@ -180,6 +180,35 @@ object AppSettings {
         decoVersion++
     }
 
+    /** For backups: the per-type automatic decorations the user changed, as {kind: {tapes, stickers}}. */
+    fun decorationsJson(): org.json.JSONObject {
+        val out = org.json.JSONObject()
+        val p = prefs ?: return out
+        listOf("Photo", "Place", "Link", "Note", "Event").forEach { kind ->
+            val o = org.json.JSONObject()
+            p.getStringSet("deco_tapes_$kind", null)?.let { o.put("tapes", org.json.JSONArray(it.toList())) }
+            p.getStringSet("deco_stickers_$kind", null)?.let { o.put("stickers", org.json.JSONArray(it.toList())) }
+            if (o.length() > 0) out.put(kind, o)
+        }
+        return out
+    }
+
+    /** From a backup ("Replace"): only known kinds and drawings are kept. */
+    fun restoreDecorations(o: org.json.JSONObject) {
+        listOf("Photo", "Place", "Link", "Note", "Event").forEach { kind ->
+            val d = o.optJSONObject(kind)
+            if (d == null) {
+                resetDecorations(kind)
+                return@forEach
+            }
+            fun names(key: String, allowed: Set<String>): Set<String>? = d.optJSONArray(key)?.let { a ->
+                (0 until minOf(a.length(), 100)).map { a.optString(it) }.filter { it in allowed }.toSet()
+            }
+            names("tapes", TAPE_CHOICES.keys)?.let { chooseAllowedTapes(kind, it) }
+            names("stickers", STICKER_CHOICES.keys)?.let { chooseAllowedStickers(kind, it) }
+        }
+    }
+
     /** Back to the default automatic decorations for [kind]. */
     fun resetDecorations(kind: String) {
         prefs?.edit()?.remove("deco_tapes_$kind")?.remove("deco_stickers_$kind")?.apply()

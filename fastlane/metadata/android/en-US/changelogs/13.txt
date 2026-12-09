@@ -1,0 +1,3 @@
+• New "Folder" option in the + button
+• The All view opens with every section folded, for a clean look; a new item opens its section
+• Backups now bring back your whole look: folder tapes, colors and tabs, and the decorations chosen for each type

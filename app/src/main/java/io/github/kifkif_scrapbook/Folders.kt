@@ -189,13 +189,25 @@ object Folders {
     }
 
     /** From a backup ("Replace"): the saved order, tapes and colors, cleaned. */
-    fun restore(context: Context, names: List<String>, tapeMap: JSONObject?, colorMap: JSONObject?) {
+    fun restore(context: Context, names: List<String>, tapeMap: JSONObject?, colorMap: JSONObject?, hiddenNames: List<String> = emptyList()) {
         val clean = names.map(::cleanName).filter { it.isNotBlank() }.distinct()
         save(
-            context, clean, emptySet(),
+            context, clean, hiddenNames.map(::cleanName).toSet(),
             readMap(tapeMap?.toString()).filterValues { it in TAPE_CHOICES },
             readMap(colorMap?.toString()).filterValues { it in FOLDER_COLORS }
         )
+    }
+
+    /**
+     * From a backup ("Add"): new folders join the end of the order, and folders without
+     * a tape or color of their own take the backup's. Nothing already set is changed.
+     */
+    fun merge(context: Context, names: List<String>, tapeMap: JSONObject?, colorMap: JSONObject?) {
+        val clean = names.map(::cleanName).filter { it.isNotBlank() }.distinct()
+        val newOrder = (order + clean.filter { it !in order }).distinct()
+        val backupTapes = readMap(tapeMap?.toString()).filterValues { it in TAPE_CHOICES }
+        val backupColors = readMap(colorMap?.toString()).filterValues { it in FOLDER_COLORS }
+        save(context, newOrder, hidden, backupTapes + tapes, backupColors + colors)
     }
 
     /** For backups: folder name → tape / color. */

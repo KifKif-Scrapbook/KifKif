@@ -151,12 +151,20 @@ internal fun CollectionView(
     onFoldersFoldedChange: (Boolean) -> Unit = {}
 ) {
     val hand = handFont()
-    // Which sections are folded in the All view (remembered while the app is open).
-    val collapsed = remember { mutableStateListOf<Shelf>() }
-    // When a new item appears, scroll back to the top so it is visible.
+    // Which sections are folded in the All view: all of them at first, for a clean, closed look.
+    val collapsed = remember { mutableStateListOf<Shelf>().apply { addAll(Shelf.values().filter { it.kind != null }) } }
+    // When a new item appears, scroll back to the top so it is visible, and open its section.
     val gridState = rememberLazyStaggeredGridState()
-    val newestId = entries.maxByOrNull { it.created }?.id
-    LaunchedEffect(newestId) { if (newestId != null) gridState.animateScrollToItem(0) }
+    val newest = entries.maxByOrNull { it.created }
+    val newestId = newest?.id
+    var seenNewestId by remember { mutableStateOf(newestId) }
+    LaunchedEffect(newestId) {
+        if (newestId != null && newestId != seenNewestId) {
+            Shelf.values().firstOrNull { it.kind == newest?.kind }?.let { collapsed.remove(it) }
+            gridState.animateScrollToItem(0)
+        }
+        seenNewestId = newestId
+    }
     var showFolderList by remember { mutableStateOf(false) }
     Column(modifier.fillMaxSize().padding(horizontal = 14.dp)) {
         if (folders.isNotEmpty()) {

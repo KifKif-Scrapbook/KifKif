@@ -96,6 +96,8 @@ object Backup {
                 .put("folders", JSONArray(Folders.order)) // folder order, empty folders included
                 .put("folderTapes", Folders.tapesJson())
                 .put("folderColors", Folders.colorsJson())
+                .put("folderHidden", JSONArray(Folders.hidden.toList())) // folders not shown as tabs
+                .put("decorations", AppSettings.decorationsJson()) // per-type automatic decorations
             if (polaroid != null && PHOTO_NAME.matches(polaroid.name)) settings.put("polaroidPhoto", polaroid.name)
 
             val json = JSONObject()
@@ -228,11 +230,20 @@ object Backup {
         saveEntries(context, if (replace) restored else current + restored)
 
         if (replace) restoreSettings(context, contents)
+        else contents.settings?.let { s ->
+            // "Add": the settings stay as they are, but folders arriving with the items keep their look.
+            Folders.merge(
+                context,
+                s.optJSONArray("folders")?.let { a -> (0 until minOf(a.length(), 500)).map { a.optString(it) } }.orEmpty(),
+                s.optJSONObject("folderTapes"),
+                s.optJSONObject("folderColors")
+            )
+        }
         withContext(Dispatchers.IO) { contents.discard() }
         return restored.size
     }
 
-    /** Name, background, font and polaroid, as in the backup (only values this version knows). */
+    /** Name, background, font, polaroid, folders and decorations, as in the backup (only values this version knows). */
     private suspend fun restoreSettings(context: Context, contents: BackupContents) {
         val s = contents.settings ?: return
         s.optString("name").let { AppSettings.chooseName(it) }
@@ -245,9 +256,11 @@ object Backup {
                 context,
                 (0 until minOf(a.length(), 500)).map { a.optString(it) },
                 s.optJSONObject("folderTapes"),
-                s.optJSONObject("folderColors")
+                s.optJSONObject("folderColors"),
+                s.optJSONArray("folderHidden")?.let { h -> (0 until minOf(h.length(), 500)).map { h.optString(it) } }.orEmpty()
             )
         }
+        s.optJSONObject("decorations")?.let { AppSettings.restoreDecorations(it) }
         val photo = contents.polaroidPhoto
         if (photo != null && photo.isFile) {
             val target = withContext(Dispatchers.IO) {

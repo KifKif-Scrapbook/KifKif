@@ -491,6 +491,14 @@ fun KifKifApp(
                                             }
                                         )
                                     }
+                                    HorizontalDivider()
+                                    DropdownMenuItem(
+                                        text = { Text("Folder") },
+                                        onClick = {
+                                            showAddMenu = false
+                                            newFolderFor = "tab" // creates it and opens it
+                                        }
+                                    )
                                 }
                             }
                         }
