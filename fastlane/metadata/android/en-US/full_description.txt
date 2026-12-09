@@ -6,6 +6,7 @@ There's no account, no server and no ads: your phones talk to each other directl
 <p><b>Features</b></p>
 <ul>
 <li>A scrapbook wall of paper cards with washi tape and stickers, each item with up to three photos</li>
+<li>Folders as binder tabs (e.g. one per trip), each with its own washi tape and color</li>
 <li>Filters by type, folding sections, and a calendar with the month's events</li>
 <li>Arrange your cards by long-pressing and moving them</li>
 <li>Choose the tape and sticker of each item, or which ones appear automatically on each type</li>

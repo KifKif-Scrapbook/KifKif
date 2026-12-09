@@ -41,6 +41,7 @@ Every tape, sticker, icon and background in the app is hand-drawn by me. The dev
 - **A scrapbook wall:** places, links, photos, notes and events as paper cards with washi tape and stickers, each with up to three photos (limited number of photos on purpose, choose the special ones!).
 - **Decorate it your way:** pick the tape and sticker of each item, or let the app choose for you, from the tapes and stickers you allow for each type.
 - **Arrange your wall:** long-press a card and move it to change its place; your friend sees your arrangement too.
+- **Folders:** group items by trip, project or anything you like (e.g. "Porto"), as binder tabs above your wall. Give each folder a washi tape and a color, choose which folders appear as tabs and in what order, and fold the tabs away when you don't need them. Your friend sees your folders too.
 - **Easy to browse:** filter by type, fold sections in the "All" view, and see your events on a calendar, with a list of the month's events.
 - **Handy details:** open places in your maps app, share any item with friends who don't have KifKif, change an item's type (a photo can become a place).
 - **Pair once, face to face:** one phone shows a QR code, the other scans it.
@@ -104,7 +105,6 @@ Built with Kotlin and Jetpack Compose. Dependencies: AndroidX, ZXing (QR codes) 
 
 - Pair from afar, without meeting in person or showing QR codes via a video call.
 - Event reminders, with the option to remind your friend too
-- Folders (e.g. one per trip)
 - Voice notes
 - Use your own photo as a background
 - Faster sync for large collections
@@ -126,5 +126,5 @@ Ideas and feedback are welcome: feel free to open an issue.
 ## License
 
 - **Code:** [GNU General Public License v3.0](LICENSE).
-- **Illustrations** (tapes, stickers, icons, backgrounds and the app icon, in `app/src/main/res/drawable-nodpi/` and `app/src/main/res/mipmap-*/`: © KifKif-Scrapbook, licensed under [Creative Commons BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). You may share and adapt them for non-commercial purposes, with credit, under the same license.
+- **Illustrations** (tapes, stickers, icons, backgrounds and the app icon, in `app/src/main/res/drawable-nodpi/` and `app/src/main/res/mipmap-*/`): © KifKif-Scrapbook, licensed under [Creative Commons BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). You may share and adapt them for non-commercial purposes, with credit, under the same license.
 - **Fonts:** under their own licenses, included in `app/src/main/assets/fonts/`.

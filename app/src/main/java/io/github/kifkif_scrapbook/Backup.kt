@@ -93,6 +93,9 @@ object Backup {
                 .put("background", AppSettings.background)
                 .put("font", AppSettings.font)
                 .put("polaroidCaption", AppSettings.polaroidCaption)
+                .put("folders", JSONArray(Folders.order)) // folder order, empty folders included
+                .put("folderTapes", Folders.tapesJson())
+                .put("folderColors", Folders.colorsJson())
             if (polaroid != null && PHOTO_NAME.matches(polaroid.name)) settings.put("polaroidPhoto", polaroid.name)
 
             val json = JSONObject()
@@ -178,7 +181,8 @@ object Backup {
                     photos = entryPhotos, // file names for now, real paths on restore
                     tape = e.optString("tape").takeIf { DECO_NAME.matches(it) }.orEmpty(),
                     sticker = e.optString("sticker").takeIf { DECO_NAME.matches(it) }.orEmpty(),
-                    pos = e.optLong("pos", 0L).takeIf { it > 0L } ?: e.optLong("created")
+                    pos = e.optLong("pos", 0L).takeIf { it > 0L } ?: e.optLong("created"),
+                    folder = Folders.cleanName(e.optString("folder"))
                 )
             }.distinctBy { it.id }
 
@@ -236,6 +240,14 @@ object Backup {
         s.optString("font").takeIf { file -> AppSettings.availableFonts(context).any { it.file == file } }
             ?.let { AppSettings.chooseFont(it) }
         AppSettings.choosePolaroidCaption(s.optString("polaroidCaption"))
+        s.optJSONArray("folders")?.let { a ->
+            Folders.restore(
+                context,
+                (0 until minOf(a.length(), 500)).map { a.optString(it) },
+                s.optJSONObject("folderTapes"),
+                s.optJSONObject("folderColors")
+            )
+        }
         val photo = contents.polaroidPhoto
         if (photo != null && photo.isFile) {
             val target = withContext(Dispatchers.IO) {

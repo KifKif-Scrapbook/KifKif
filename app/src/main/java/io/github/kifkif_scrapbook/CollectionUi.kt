@@ -132,7 +132,23 @@ internal fun CollectionView(
     onMove: ((fromId: String, toId: String) -> Unit)? = null,
     onMoveDone: () -> Unit = {},
     /** False while selecting: dragging is paused so the two gestures never mix. */
-    dragEnabled: Boolean = true
+    dragEnabled: Boolean = true,
+    /** Every folder of this collection (no folders: no tab row). */
+    folders: List<String> = emptyList(),
+    /** The folders shown as tabs (the others are under "⋯"). */
+    tabFolders: List<String> = folders,
+    /** The open folder (null = everything). */
+    folder: String? = null,
+    onFolderChange: (String?) -> Unit = {},
+    /** Own collection only (null = read-only): new folder, long-press menu, tab pins. */
+    onNewFolder: (() -> Unit)? = null,
+    onFolderLongPress: ((String) -> Unit)? = null,
+    onToggleFolderTab: ((String) -> Unit)? = null,
+    /** Own collection: the folders' new order from the ⋯ list. */
+    onReorderFolders: ((List<String>) -> Unit)? = null,
+    /** The folder tab row folded to one tab (see [FolderTabs]). */
+    foldersFolded: Boolean = false,
+    onFoldersFoldedChange: (Boolean) -> Unit = {}
 ) {
     val hand = handFont()
     // Which sections are folded in the All view (remembered while the app is open).
@@ -141,7 +157,21 @@ internal fun CollectionView(
     val gridState = rememberLazyStaggeredGridState()
     val newestId = entries.maxByOrNull { it.created }?.id
     LaunchedEffect(newestId) { if (newestId != null) gridState.animateScrollToItem(0) }
+    var showFolderList by remember { mutableStateOf(false) }
     Column(modifier.fillMaxSize().padding(horizontal = 14.dp)) {
+        if (folders.isNotEmpty()) {
+            FolderTabs(
+                tabs = tabFolders,
+                selected = folder,
+                onSelect = onFolderChange,
+                onMore = { showFolderList = true },
+                onNew = onNewFolder,
+                onLongPress = onFolderLongPress,
+                styled = onNewFolder != null,
+                folded = foldersFolded,
+                onFoldedChange = onFoldersFoldedChange
+            )
+        }
         ShelfPills(shelf, onShelfChange)
         if (caption.isNotBlank()) {
             Text(
@@ -153,7 +183,9 @@ internal fun CollectionView(
             )
         }
 
-        val visible = entries
+        // The open folder applies to every view, the calendar included.
+        val inFolder = if (folder == null) entries else entries.filter { it.folder == folder }
+        val visible = inFolder
             .filter { shelf.kind == null || it.kind == shelf.kind }
             .sortedByDescending { it.pos }
         val byId = visible.associateBy { it.id }
@@ -170,13 +202,17 @@ internal fun CollectionView(
             }
         }
 
+        /** The folder label on cards: only in the All view, when no folder is open. */
+        fun labelFor(entry: Entry): String? =
+            entry.folder.takeIf { it.isNotBlank() && shelf == Shelf.All && folder == null }
+
         /** A card of the wall: draggable on the user's own collection, plain on the friend's. */
         @Composable
         fun LazyStaggeredGridItemScope.Card(entry: Entry) {
             // A tap right after a drag isn't a real tap: ignore it.
             val click = { if (SystemClock.uptimeMillis() - lastDragEnd.value > 400) onSelect(entry) }
             if (onMove == null) {
-                PaperCard(entry, isNew = entry.id in newIds, isSelected = entry.id in selectedIds, onClick = click, onLongPress = { onLongPress(entry) })
+                PaperCard(entry, isNew = entry.id in newIds, isSelected = entry.id in selectedIds, onClick = click, onLongPress = { onLongPress(entry) }, folderLabel = labelFor(entry), folderStyled = onNewFolder != null)
             } else {
                 ReorderableItem(reorderState, key = entry.id) { isDragging ->
                     PaperCard(
@@ -187,6 +223,8 @@ internal fun CollectionView(
                         // While selecting, long-press keeps its selection role; otherwise the drag handle decides.
                         onLongPress = if (dragEnabled) null else ({ onLongPress(entry) }),
                         lifted = isDragging,
+                        folderLabel = labelFor(entry),
+                        folderStyled = onNewFolder != null,
                         handle = Modifier.longPressDraggableHandle(
                             enabled = dragEnabled,
                             onDragStarted = { movedDuringDrag.value = false },
@@ -202,10 +240,15 @@ internal fun CollectionView(
 
         when {
             shelf == Shelf.Events ->
-                EventCalendar(entries, onSelect, calendarDate, onCalendarDateChange)
+                EventCalendar(inFolder, onSelect, calendarDate, onCalendarDateChange)
 
             visible.isEmpty() -> Box(Modifier.fillMaxSize().padding(bottom = 80.dp), contentAlignment = Alignment.Center) {
-                PolaroidNote(emptyTitle, emptyText)
+                if (folder != null && inFolder.isEmpty()) {
+                    PolaroidNote(
+                        "Nothing in $folder yet",
+                        if (onNewFolder != null) "Add something with + while this folder is open." else "This folder is empty for now."
+                    )
+                } else PolaroidNote(emptyTitle, emptyText)
             }
 
             else -> LazyVerticalStaggeredGrid(
@@ -239,6 +282,19 @@ internal fun CollectionView(
                 }
             }
         }
+    }
+
+    if (showFolderList) {
+        FolderListDialog(
+            folders = folders,
+            counts = entries.filter { it.folder.isNotBlank() }.groupingBy { it.folder }.eachCount(),
+            hidden = folders.toSet() - tabFolders.toSet(),
+            onPick = { onFolderChange(it); showFolderList = false },
+            onToggleTab = onToggleFolderTab,
+            onNew = onNewFolder?.let { new -> { showFolderList = false; new() } },
+            onDismiss = { showFolderList = false },
+            onReorder = onReorderFolders
+        )
     }
 }
 
@@ -442,6 +498,10 @@ internal fun PaperCard(
     onLongPress: (() -> Unit)?,
     /** True while the card is being dragged: slightly bigger, as if picked up. */
     lifted: Boolean = false,
+    /** Folder name shown as a small label under the content (null = none). */
+    folderLabel: String? = null,
+    /** True on the user's own collection: the label shows the folder's tape and color. */
+    folderStyled: Boolean = false,
     handle: Modifier = Modifier
 ) {
     val decoVersion = AppSettings.decoVersion
@@ -479,6 +539,7 @@ internal fun PaperCard(
                     "Event" -> EventContent(entry)
                     else -> NoteContent(entry)
                 }
+                if (folderLabel != null) FolderChip(folderLabel, folderStyled)
             }
         }
 

@@ -92,7 +92,9 @@ data class Entry(
      * Position in the user's arrangement: higher = shown first. Starts at the creation
      * time, so new items go on top; dragging a card reassigns positions within its type.
      */
-    val pos: Long = created
+    val pos: Long = created,
+    /** The folder this item is in, by name ("" = none). See [Folders]. */
+    val folder: String = ""
 )
 
 /** How an item is saved on the phone (also used for the friend's copy). */
@@ -103,6 +105,7 @@ internal fun Entry.toJson(): JSONObject = JSONObject().apply {
     put("photos", JSONArray().apply { photos.forEach { put(it) } })
     put("tape", tape); put("sticker", sticker)
     put("pos", pos)
+    if (folder.isNotEmpty()) put("folder", folder)
 }
 
 /**
@@ -126,7 +129,8 @@ internal fun entryFromJson(o: JSONObject): Entry {
         photos = photos.take(MAX_PHOTOS),
         tape = o.optString("tape"),
         sticker = o.optString("sticker"),
-        pos = o.optLong("pos", 0L).takeIf { it > 0L } ?: o.optLong("created")
+        pos = o.optLong("pos", 0L).takeIf { it > 0L } ?: o.optLong("created"),
+        folder = Folders.cleanName(o.optString("folder"))
     )
 }
 
@@ -141,6 +145,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppSettings.init(this) // background and font choices
+        Folders.init(this) // folder order and tabs
         io.github.kifkif_scrapbook.sync.PairingState.refresh(this)
         // Opened from another app's share menu (not when Android recreates the screen).
         if (savedInstanceState == null && Share.isShare(intent)) shared.value = Share.read(intent)
@@ -255,6 +260,19 @@ fun KifKifApp(
     var editEventDate by remember { mutableStateOf("") }
     var editEventTime by remember { mutableStateOf("") }
     var editPhotoError by remember { mutableStateOf("") }
+    // Folders: the open one (null = everything), and the folder chosen in the add / edit window.
+    var mineFolder by remember { mutableStateOf<String?>(null) }
+    var addFolder by remember { mutableStateOf("") }
+    var editFolder by remember { mutableStateOf("") }
+    /** Where a new folder goes once named: "tab", "add", "edit" or "move" (null = no dialog). */
+    var newFolderFor by remember { mutableStateOf<String?>(null) }
+    var folderMenuFor by remember { mutableStateOf<String?>(null) }
+    var renameFolderFor by remember { mutableStateOf<String?>(null) }
+    var deleteFolderFor by remember { mutableStateOf<String?>(null) }
+    var showMoveToFolder by remember { mutableStateOf(false) }
+    val allFolders = Folders.all(entries)
+    // The open folder was deleted or renamed elsewhere (e.g. a restored backup): show everything.
+    LaunchedEffect(allFolders) { if (mineFolder != null && mineFolder !in allFolders) mineFolder = null }
 
     // Android's photo picker: choose several photos at once, no permission needed
     // (Android only grants access to the photos the user picks).
@@ -348,6 +366,7 @@ fun KifKifApp(
         sharedText = if (content.images.isEmpty()) content.text.trim() else ""
         addTape = ""
         addSticker = ""
+        addFolder = ""
         showAdd = true
         if (content.images.isNotEmpty()) {
             photoBusy = true
@@ -407,8 +426,12 @@ fun KifKifApp(
                         if (selecting) {
                             // "Select all": everything in the current filter.
                             TextButton(onClick = {
-                                selectedIds = entries.filter { mineShelf.kind == null || it.kind == mineShelf.kind }.map { it.id }.toSet()
+                                selectedIds = entries
+                                    .filter { mineFolder == null || it.folder == mineFolder }
+                                    .filter { mineShelf.kind == null || it.kind == mineShelf.kind }
+                                    .map { it.id }.toSet()
                             }) { Text("Select all") }
+                            MoveToFolderButton { showMoveToFolder = true }
                             IconButton(onClick = { askDeleteSelected = true }) {
                                 Icon(Icons.Outlined.Delete, contentDescription = "Delete selected", tint = coral)
                             }
@@ -423,6 +446,7 @@ fun KifKifApp(
                     fun startAdd(kind: String) {
                         title = ""; detail = ""; link = ""; addPhotos = emptyList(); photoError = ""; shareHint = ""
                         sharedText = ""; addTape = ""; addSticker = ""
+                        addFolder = mineFolder.orEmpty() // added inside the open folder
                         addKind = kind
                         eventDate = if (kind == "Event" && mineShelf == Shelf.Events) calendarSelectedDate.toString()
                         else LocalDate.now().toString()
@@ -555,7 +579,17 @@ fun KifKifApp(
                     // Long-press and move a card to arrange it within its type (saved on drop, synced).
                     onMove = { fromId, toId -> entries = moveEntry(entries, fromId, toId) },
                     onMoveDone = { saveEntries(context, entries) },
-                    dragEnabled = !selecting
+                    dragEnabled = !selecting,
+                    folders = allFolders,
+                    tabFolders = Folders.tabs(allFolders),
+                    folder = mineFolder,
+                    onFolderChange = { mineFolder = it; selectedIds = emptySet() },
+                    onNewFolder = { newFolderFor = "tab" },
+                    onFolderLongPress = { folderMenuFor = it },
+                    onToggleFolderTab = { name -> Folders.setShownAsTab(context, entries, name, name in Folders.hidden) },
+                    onReorderFolders = { Folders.reorder(context, entries, it) },
+                    foldersFolded = Folders.folded,
+                    onFoldersFoldedChange = { Folders.setFolded(context, it) }
                 )
                 1 -> FriendCollection(Modifier.padding(padding))
                 else -> ConnectScreen(Modifier.padding(padding))
@@ -611,6 +645,7 @@ fun KifKifApp(
                             Text("You can find this event later in the calendar.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
                         }
                         OutlinedTextField(value = detail, onValueChange = { detail = it }, label = { Text("A little note (optional)") }, minLines = 2)
+                        FolderPicker(allFolders, addFolder, onChange = { addFolder = it }, onNew = { newFolderFor = "add" })
                         DecorationPicker(addTape, addSticker, onTape = { addTape = it }, onSticker = { addSticker = it })
                     }
                 },
@@ -629,7 +664,8 @@ fun KifKifApp(
                                 eventDate = if (addKind == "Event") eventDate.trim() else "",
                                 eventTime = if (addKind == "Event") eventTime.trim() else "",
                                 tape = addTape,
-                                sticker = addSticker
+                                sticker = addSticker,
+                                folder = addFolder
                             )
                             entries = entries + item
                             saveEntries(context, entries)
@@ -747,6 +783,7 @@ fun KifKifApp(
                             editEventTime = entry.eventTime
                             editPhotoError = ""
                             editKind = entry.kind
+                            editFolder = entry.folder
                             editingEntry = entry
                             selected = null
                         }) { Text("Edit") }
@@ -815,6 +852,7 @@ fun KifKifApp(
                             label = { Text("A little note") },
                             minLines = 2
                         )
+                        FolderPicker(allFolders, editFolder, onChange = { editFolder = it }, onNew = { newFolderFor = "edit" })
                         DecorationPicker(editTape, editSticker, onTape = { editTape = it }, onSticker = { editSticker = it })
                     }
                 },
@@ -832,7 +870,8 @@ fun KifKifApp(
                                 eventDate = if (editKind == "Event") editEventDate.trim().ifBlank { LocalDate.now().toString() } else entry.eventDate,
                                 eventTime = if (editKind == "Event") editEventTime.trim() else entry.eventTime,
                                 tape = editTape,
-                                sticker = editSticker
+                                sticker = editSticker,
+                                folder = editFolder
                             )
                             entries = entries.map { if (it.id == entry.id) updated else it }
                             saveEntries(context, entries)
@@ -863,6 +902,100 @@ fun KifKifApp(
                 dismissButton = {
                     TextButton(onClick = { askDeleteSelected = false }) { Text("Cancel") }
                 }
+            )
+        }
+
+        // ---------------------------------------------------------- folders
+        if (showMoveToFolder) {
+            MoveToFolderDialog(
+                count = selectedIds.size,
+                folders = allFolders,
+                onMove = { name ->
+                    entries = entries.map { if (it.id in selectedIds) it.copy(folder = name) else it }
+                    saveEntries(context, entries)
+                    selectedIds = emptySet()
+                    showMoveToFolder = false
+                },
+                onNew = { showMoveToFolder = false; newFolderFor = "move" },
+                onDismiss = { showMoveToFolder = false }
+            )
+        }
+
+        newFolderFor?.let { target ->
+            FolderNameDialog(
+                title = "New folder",
+                initial = "",
+                confirm = "Create",
+                onConfirm = { raw ->
+                    val name = Folders.add(context, entries, raw)
+                    if (name != null) when (target) {
+                        "tab" -> mineFolder = name
+                        "add" -> addFolder = name
+                        "edit" -> editFolder = name
+                        "move" -> {
+                            entries = entries.map { if (it.id in selectedIds) it.copy(folder = name) else it }
+                            saveEntries(context, entries)
+                            selectedIds = emptySet()
+                        }
+                    }
+                    newFolderFor = null
+                },
+                onDismiss = { newFolderFor = null }
+            )
+        }
+
+        folderMenuFor?.let { name ->
+            FolderMenuDialog(
+                name = name,
+                count = entries.count { it.folder == name },
+                shownAsTab = name !in Folders.hidden,
+                tape = Folders.tapes[name].orEmpty(),
+                color = Folders.colors[name].orEmpty(),
+                onTape = { Folders.setTape(context, entries, name, it) },
+                onColor = { Folders.setColor(context, entries, name, it) },
+                onRename = { folderMenuFor = null; renameFolderFor = name },
+                onToggleTab = {
+                    Folders.setShownAsTab(context, entries, name, name in Folders.hidden)
+                    folderMenuFor = null
+                },
+                onDelete = { folderMenuFor = null; deleteFolderFor = name },
+                onDismiss = { folderMenuFor = null }
+            )
+        }
+
+        renameFolderFor?.let { old ->
+            FolderNameDialog(
+                title = "Rename folder",
+                initial = old,
+                confirm = "Rename",
+                onConfirm = { raw ->
+                    Folders.rename(context, entries, old, raw)?.let { (name, updated) ->
+                        if (updated != entries) {
+                            entries = updated
+                            saveEntries(context, entries)
+                        }
+                        if (mineFolder == old) mineFolder = name
+                    }
+                    renameFolderFor = null
+                },
+                onDismiss = { renameFolderFor = null }
+            )
+        }
+
+        deleteFolderFor?.let { name ->
+            DeleteFolderDialog(
+                name = name,
+                count = entries.count { it.folder == name },
+                onDelete = {
+                    val updated = Folders.delete(context, entries, name)
+                    if (updated != entries) {
+                        entries = updated
+                        saveEntries(context, entries)
+                    }
+                    if (mineFolder == name) mineFolder = null
+                    deleteFolderFor = null
+                },
+                onDismiss = { deleteFolderFor = null }
             )
         }
     }
@@ -1041,6 +1174,15 @@ private fun FriendCollection(modifier: Modifier = Modifier) {
     var shelf by remember { mutableStateOf(Shelf.All) }
     var calendarDate by remember { mutableStateOf(LocalDate.now()) }
     var selected by remember { mutableStateOf<Entry?>(null) }
+    var folder by remember { mutableStateOf<String?>(null) }
+    var foldersFolded by remember { mutableStateOf(false) }
+    // The friend's folders, from their items: the one with the newest item first.
+    val friendFolders = friend?.entries.orEmpty()
+        .filter { it.folder.isNotBlank() }
+        .groupBy { it.folder }
+        .entries.sortedByDescending { group -> group.value.maxOf { it.created } }
+        .map { it.key }
+    LaunchedEffect(friendFolders) { if (folder != null && folder !in friendFolders) folder = null }
     val newIds by io.github.kifkif_scrapbook.sync.FriendStore.get(context).newIds.collectAsState()
     // "New" ribbons show during this visit; leaving the tab marks everything as seen.
     DisposableEffect(Unit) {
@@ -1072,7 +1214,12 @@ private fun FriendCollection(modifier: Modifier = Modifier) {
         newIds = newIds,
         calendarDate = calendarDate,
         onCalendarDateChange = { calendarDate = it },
-        modifier = modifier
+        modifier = modifier,
+        folders = friendFolders,
+        folder = folder,
+        onFolderChange = { folder = it },
+        foldersFolded = foldersFolded,
+        onFoldersFoldedChange = { foldersFolded = it }
     )
     selected?.let { entry -> FriendEntryDialog(entry, friendName = name, onClose = { selected = null }) }
 }

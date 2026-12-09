@@ -1,0 +1,4 @@
+• Folders: group items by trip or theme (e.g. "Porto"), shown as binder tabs above your wall
+• Give each folder a washi tape and a color, choose and order the tabs, and fold them away
+• Move several items to a folder at once, and add items straight into the open folder
+• Your friend sees your folders too (on 1.2.0 or newer)
