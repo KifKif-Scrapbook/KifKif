@@ -97,6 +97,7 @@ object Backup {
                 .put("folderTapes", Folders.tapesJson())
                 .put("folderColors", Folders.colorsJson())
                 .put("folderHidden", JSONArray(Folders.hidden.toList())) // folders not shown as tabs
+                .put("subfolders", Folders.subsJson()) // sub-folder order per folder, empty ones included
                 .put("decorations", AppSettings.decorationsJson()) // per-type automatic decorations
             if (polaroid != null && PHOTO_NAME.matches(polaroid.name)) settings.put("polaroidPhoto", polaroid.name)
 
@@ -184,7 +185,8 @@ object Backup {
                     tape = e.optString("tape").takeIf { DECO_NAME.matches(it) }.orEmpty(),
                     sticker = e.optString("sticker").takeIf { DECO_NAME.matches(it) }.orEmpty(),
                     pos = e.optLong("pos", 0L).takeIf { it > 0L } ?: e.optLong("created"),
-                    folder = Folders.cleanName(e.optString("folder"))
+                    folder = Folders.cleanName(e.optString("folder")),
+                    subfolder = Folders.cleanSub(e.optString("folder"), e.optString("subfolder"))
                 )
             }.distinctBy { it.id }
 
@@ -238,6 +240,7 @@ object Backup {
                 s.optJSONObject("folderTapes"),
                 s.optJSONObject("folderColors")
             )
+            s.optJSONObject("subfolders")?.let { Folders.restoreSubs(context, it, replace = false) }
         }
         withContext(Dispatchers.IO) { contents.discard() }
         return restored.size
@@ -260,6 +263,7 @@ object Backup {
                 s.optJSONArray("folderHidden")?.let { h -> (0 until minOf(h.length(), 500)).map { h.optString(it) } }.orEmpty()
             )
         }
+        s.optJSONObject("subfolders")?.let { Folders.restoreSubs(context, it, replace = true) }
         s.optJSONObject("decorations")?.let { AppSettings.restoreDecorations(it) }
         val photo = contents.polaroidPhoto
         if (photo != null && photo.isFile) {

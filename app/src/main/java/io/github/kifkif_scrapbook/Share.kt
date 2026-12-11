@@ -8,7 +8,7 @@ import android.os.Build
 data class SharedContent(
     val text: String,
     val subject: String,
-    /** Shared images: only content:// addresses, at most [MAX_PHOTOS]... plus how many were sent in total. */
+    /** Shared images: only content:// addresses, at most [MAX_IMPORT]... plus how many were sent in total. */
     val images: List<Uri>,
     val imageCount: Int
 )
@@ -55,7 +55,7 @@ object Share {
         // Only real shared files (content://). Never file:// paths, which could point
         // inside KifKif's own private folder.
         val images = streams.filter { it.scheme == "content" }
-        return SharedContent(text, subject, images.take(MAX_PHOTOS), images.size)
+        return SharedContent(text, subject, images.take(MAX_IMPORT), images.size)
     }
 
     /** Guesses the type of item: Place for map links, Link for other web links, else Note. */
@@ -72,8 +72,8 @@ object Share {
                 title = subject.take(80),
                 link = "",
                 detail = text.take(2_000),
-                hint = if (content.imageCount > MAX_PHOTOS)
-                    "Only $MAX_PHOTOS photos per item: kept the first $MAX_PHOTOS."
+                hint = if (content.imageCount > MAX_IMPORT)
+                    "Only $MAX_IMPORT photos at once: kept the first $MAX_IMPORT."
                 else "Shared photo" + (if (content.images.size > 1) "s" else "") + "."
             )
         }

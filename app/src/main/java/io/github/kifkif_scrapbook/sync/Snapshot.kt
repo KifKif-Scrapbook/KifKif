@@ -107,6 +107,7 @@ object Snapshot {
                     if (e.sticker.isNotEmpty()) o.put("sticker", e.sticker)
                     o.put("pos", e.pos) // the sender's arrangement (optional field)
                     if (e.folder.isNotEmpty()) o.put("folder", e.folder) // optional field, ignored by older versions
+                    if (e.folder.isNotEmpty() && e.subfolder.isNotEmpty()) o.put("subfolder", e.subfolder) // optional (1.3.0+)
                     if (e.kind != "Photo") o.put("uri", e.uri) // e.g. a link's address
                     array.put(o)
                 }
@@ -222,7 +223,8 @@ object Snapshot {
                     tape = e.optString("tape").takeIf { DECO_NAME.matches(it) }.orEmpty(),
                     sticker = e.optString("sticker").takeIf { DECO_NAME.matches(it) }.orEmpty(),
                     pos = e.optLong("pos", 0L).takeIf { it > 0L } ?: e.optLong("created"),
-                    folder = io.github.kifkif_scrapbook.Folders.cleanName(e.optString("folder"))
+                    folder = io.github.kifkif_scrapbook.Folders.cleanName(e.optString("folder")),
+                    subfolder = io.github.kifkif_scrapbook.Folders.cleanSub(e.optString("folder"), e.optString("subfolder"))
                 )
             }
             // Each entry once (the Friend tab needs unique ids).

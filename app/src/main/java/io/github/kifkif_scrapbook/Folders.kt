@@ -58,6 +58,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -105,6 +107,113 @@ object Folders {
     var colors by mutableStateOf(mapOf<String, String>())
         private set
 
+    /** Sub-folders of each folder, in their order (empty ones included). One level only. */
+    var subs by mutableStateOf(mapOf<String, List<String>>())
+        private set
+
+    /** A sub-folder name as stored ("" when there is no folder to hold it). */
+    fun cleanSub(folder: String, raw: String): String =
+        if (cleanName(folder).isBlank()) "" else cleanName(raw)
+
+    /** The sub-folders of [folder]: the saved order, then ones only known from items. */
+    fun subsOf(folder: String, entries: List<Entry>): List<String> {
+        val known = subs[folder].orEmpty()
+        val extra = entries.filter { it.folder == folder && it.subfolder.isNotBlank() && it.subfolder !in known }
+            .map { it.subfolder }.distinct().sorted()
+        return known + extra
+    }
+
+    /** Adds a sub-folder to [folder] (an existing name is reused, ignoring case) and returns its name. */
+    fun addSub(context: Context, entries: List<Entry>, folder: String, raw: String): String? {
+        val name = cleanName(raw).ifBlank { return null }
+        val all = subsOf(folder, entries)
+        all.firstOrNull { it.equals(name, ignoreCase = true) }?.let { existing ->
+            saveSubs(context, subs + (folder to all))
+            return existing
+        }
+        saveSubs(context, subs + (folder to all + name))
+        return name
+    }
+
+    /** Renames a sub-folder and its items (onto another sub-folder's name: the two merge). */
+    fun renameSub(context: Context, entries: List<Entry>, folder: String, old: String, raw: String): Pair<String, List<Entry>>? {
+        val name = cleanName(raw).ifBlank { return null }
+        val all = subsOf(folder, entries)
+        val target = all.firstOrNull { it != old && it.equals(name, ignoreCase = true) } ?: name
+        val newList = if (target in all && target != old) all - old else all.map { if (it == old) target else it }
+        saveSubs(context, subs + (folder to newList.distinct()))
+        moveCovers(context) { f, s -> if (f == folder && s == old) (if (target != old && coverOf(folder, target) != null) null else f to target) else f to s }
+        return target to entries.map { if (it.folder == folder && it.subfolder == old) it.copy(subfolder = target) else it }
+    }
+
+    /** Removes a sub-folder; its items stay in [folder], loose. */
+    fun deleteSub(context: Context, entries: List<Entry>, folder: String, name: String): List<Entry> {
+        saveSubs(context, subs + (folder to subsOf(folder, entries) - name))
+        moveCovers(context) { f, s -> if (f == folder && s == name) null else f to s }
+        return entries.map { if (it.folder == folder && it.subfolder == name) it.copy(subfolder = "") else it }
+    }
+
+    fun subsJson(): JSONObject = JSONObject().apply { subs.forEach { (f, list) -> put(f, JSONArray(list)) } }
+
+    /** From a backup: [replace] = exactly the backup's; otherwise new sub-folders are added. */
+    fun restoreSubs(context: Context, o: JSONObject, replace: Boolean) {
+        val fromBackup = o.keys().asSequence().take(500).associate { key ->
+            val a = o.optJSONArray(key)
+            cleanName(key) to (0 until minOf(a?.length() ?: 0, 200)).map { cleanName(a!!.optString(it)) }.filter { it.isNotBlank() }.distinct()
+        }.filterKeys { it.isNotBlank() }
+        saveSubs(
+            context,
+            if (replace) fromBackup
+            else (subs.keys + fromBackup.keys).associateWith { f -> (subs[f].orEmpty() + fromBackup[f].orEmpty()).distinct() }
+        )
+    }
+
+    private fun saveSubs(context: Context, newSubs: Map<String, List<String>>) {
+        subs = newSubs.filterValues { it.isNotEmpty() }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("subs", subsJson().toString())
+            .apply()
+    }
+
+    /** Inside a folder: also show the items of its sub-folders ("Show all"). One setting for all folders. */
+    var showAll by mutableStateOf(false)
+        private set
+
+    fun setShowAll(context: Context, value: Boolean) {
+        showAll = value
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("showAll", value).apply()
+    }
+
+    /** The photo chosen to sit on top of a sub-folder's stack, by "folder␟sub" (only on this phone). */
+    var covers by mutableStateOf(mapOf<String, String>())
+        private set
+
+    private fun coverKey(folder: String, sub: String) = folder + '\u001F' + sub
+
+    fun coverOf(folder: String, sub: String): String? = covers[coverKey(folder, sub)]
+
+    /** null = automatic (newest photos). */
+    fun setCover(context: Context, folder: String, sub: String, photo: String?) {
+        saveCovers(context, if (photo == null) covers - coverKey(folder, sub) else covers + (coverKey(folder, sub) to photo))
+    }
+
+    /** Covers follow renamed / merged / deleted folders and sub-folders. */
+    private fun moveCovers(context: Context, transform: (folder: String, sub: String) -> Pair<String, String>?) {
+        val moved = covers.entries.mapNotNull { (key, photo) ->
+            val parts = key.split('\u001F')
+            if (parts.size != 2) return@mapNotNull null
+            transform(parts[0], parts[1])?.let { (f, s) -> coverKey(f, s) to photo }
+        }.toMap()
+        if (moved != covers) saveCovers(context, moved)
+    }
+
+    private fun saveCovers(context: Context, newCovers: Map<String, String>) {
+        covers = newCovers
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("covers", JSONObject(covers as Map<*, *>).toString())
+            .apply()
+    }
+
     /** The tab row of the user's own collection is folded to a single tab. */
     var folded by mutableStateOf(false)
         private set
@@ -117,6 +226,18 @@ object Folders {
     fun init(context: Context) {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         folded = p.getBoolean("folded", false)
+        showAll = p.getBoolean("showAll", false)
+        covers = runCatching {
+            val o = JSONObject(p.getString("covers", "{}") ?: "{}")
+            o.keys().asSequence().associateWith { o.optString(it) }.filterValues { it.isNotBlank() }
+        }.getOrDefault(emptyMap())
+        subs = runCatching {
+            val o = JSONObject(p.getString("subs", "{}") ?: "{}")
+            o.keys().asSequence().associate { key ->
+                val a = o.optJSONArray(key)
+                cleanName(key) to (0 until (a?.length() ?: 0)).map { cleanName(a!!.optString(it)) }.filter { it.isNotBlank() }.distinct()
+            }.filter { it.key.isNotBlank() && it.value.isNotEmpty() }
+        }.getOrDefault(emptyMap())
         order = readList(p.getString("order", "[]"))
         hidden = readList(p.getString("hidden", "[]")).toSet()
         tapes = readMap(p.getString("tapes", "{}")).filterValues { it in TAPE_CHOICES }
@@ -169,13 +290,18 @@ object Folders {
         val newOrder = if (target in full && target != old) full - old else full.map { if (it == old) target else it }
         val newHidden = if (old in hidden && target !in full) hidden - old + target else hidden - old
         save(context, newOrder.distinct(), newHidden, tapes.moveKey(old, target), colors.moveKey(old, target))
+        // Sub-folders follow (merged with the target's when two folders merge).
+        subs[old]?.let { moved -> saveSubs(context, (subs - old) + (target to (subs[target].orEmpty() + moved).distinct())) }
+        moveCovers(context) { f, s -> if (f == old) target to s else f to s }
         return target to entries.map { if (it.folder == old) it.copy(folder = target) else it }
     }
 
     /** Removes a folder; its items stay in the collection, without a folder. */
     fun delete(context: Context, entries: List<Entry>, name: String): List<Entry> {
         save(context, all(entries) - name, hidden - name)
-        return entries.map { if (it.folder == name) it.copy(folder = "") else it }
+        saveSubs(context, subs - name)
+        moveCovers(context) { f, s -> if (f == name) null else f to s }
+        return entries.map { if (it.folder == name) it.copy(folder = "", subfolder = "") else it }
     }
 
     /** New folder order from the ⋯ list (folders missing from [newOrder] keep their place at the end). */
@@ -458,7 +584,7 @@ internal fun FolderListDialog(
 }
 
 @Composable
-private fun FolderRow(
+internal fun FolderRow(
     name: String,
     count: Int?,
     pinned: Boolean?,
@@ -636,16 +762,29 @@ internal fun DeleteFolderDialog(name: String, count: Int, onDelete: () -> Unit, 
     )
 }
 
-/** Multi-select: move the selected items to a folder, or out of their folder. */
+/** A place for an item: a folder and, optionally, one of its sub-folders ("" = none). */
+internal data class FolderRef(val folder: String = "", val sub: String = "") {
+    val label: String get() = if (sub.isBlank()) folder else "$folder › $sub"
+}
+
+/** Every place an item can go: each folder, followed by its sub-folders. */
+internal fun folderRefs(folders: List<String>, entries: List<Entry>): List<FolderRef> =
+    folders.flatMap { f -> listOf(FolderRef(f)) + Folders.subsOf(f, entries).map { FolderRef(f, it) } }
+
+/** Multi-select: move the selected items to a folder or sub-folder, or out of their folder. */
 @Composable
-internal fun MoveToFolderDialog(count: Int, folders: List<String>, onMove: (String) -> Unit, onNew: () -> Unit, onDismiss: () -> Unit) {
+internal fun MoveToFolderDialog(count: Int, refs: List<FolderRef>, onMove: (FolderRef) -> Unit, onNew: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (count == 1) "Move 1 item to…" else "Move $count items to…") },
         text = {
             Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                folders.forEach { name -> FolderRow(name, null, pinned = null, onClick = { onMove(name) }, onPin = null) }
-                Surface(onClick = { onMove("") }, shape = RoundedCornerShape(12.dp), color = Color.Transparent, modifier = Modifier.fillMaxWidth()) {
+                refs.forEach { ref ->
+                    Box(Modifier.padding(start = if (ref.sub.isBlank()) 0.dp else 20.dp)) {
+                        FolderRow(if (ref.sub.isBlank()) ref.folder else ref.sub, null, pinned = null, onClick = { onMove(ref) }, onPin = null)
+                    }
+                }
+                Surface(onClick = { onMove(FolderRef()) }, shape = RoundedCornerShape(12.dp), color = Color.Transparent, modifier = Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(horizontal = 8.dp).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.FolderOff, contentDescription = null, tint = Color.Gray, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(10.dp))
@@ -659,9 +798,9 @@ internal fun MoveToFolderDialog(count: Int, folders: List<String>, onMove: (Stri
     )
 }
 
-/** In the add / edit window: which folder the item goes in. */
+/** In the add / edit window: which folder (or "folder › sub-folder") the item goes in. */
 @Composable
-internal fun FolderPicker(folders: List<String>, selected: String, onChange: (String) -> Unit, onNew: () -> Unit) {
+internal fun FolderPicker(refs: List<FolderRef>, selected: FolderRef, onChange: (FolderRef) -> Unit, onNew: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("Folder", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
         Row(
@@ -669,8 +808,8 @@ internal fun FolderPicker(folders: List<String>, selected: String, onChange: (St
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            FolderPill("None", selected.isBlank()) { onChange("") }
-            folders.forEach { name -> FolderPill(name, selected == name) { onChange(name) } }
+            FolderPill("None", selected.folder.isBlank()) { onChange(FolderRef()) }
+            refs.forEach { ref -> FolderPill(ref.sub.ifBlank { ref.folder }, selected == ref) { onChange(ref) } }
             FolderPill("+ New", false, onNew)
         }
     }
@@ -726,5 +865,299 @@ internal fun FolderChip(name: String, styled: Boolean = false) {
 internal fun MoveToFolderButton(onClick: () -> Unit) {
     IconButton(onClick = onClick) {
         Icon(Icons.Outlined.DriveFileMove, contentDescription = "Move to folder", tint = coral)
+    }
+}
+
+// ------------------------------------------------------------------ sub-folders
+
+/**
+ * The sub-folders of the open folder, as little stacks of polaroids (photos of their
+ * own items), in a row that scrolls sideways. On the user's own collection, "+" adds
+ * one and a long-press opens its menu.
+ */
+@Composable
+internal fun SubfolderStacks(
+    folder: String,
+    subs: List<String>,
+    entries: List<Entry>,
+    tapeRes: Int?,
+    onOpen: (String) -> Unit,
+    onNew: (() -> Unit)?,
+    onLongPress: ((String) -> Unit)?,
+    /** The chosen top photo of a sub-folder (null = automatic). */
+    coverOf: (String) -> String? = { null }
+) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 6.dp, bottom = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        subs.forEachIndexed { index, sub ->
+            val inside = entries.filter { it.folder == folder && it.subfolder == sub }.sortedByDescending { it.created }
+            PolaroidStack(
+                name = sub,
+                items = inside,
+                cover = coverOf(sub),
+                tapeRes = tapeRes ?: TAPE_CHOICES.values.elementAtOrNull(index % maxOf(1, TAPE_CHOICES.size)),
+                tilt = if (index % 2 == 0) -1f else 1f,
+                onClick = { onOpen(sub) },
+                onLongPress = onLongPress?.let { { it(sub) } }
+            )
+        }
+        if (onNew != null) {
+            Surface(
+                onClick = onNew,
+                shape = RoundedCornerShape(10.dp),
+                color = PaperCream.copy(alpha = 0.4f),
+                border = BorderStroke(1.dp, ink.copy(alpha = 0.3f)),
+                modifier = Modifier.padding(top = 14.dp).size(width = 70.dp, height = 104.dp)
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    Icon(Icons.Filled.Add, contentDescription = null, tint = ink.copy(alpha = 0.55f))
+                    Text("Folder", fontSize = 12.sp, color = ink.copy(alpha = 0.6f))
+                }
+            }
+        }
+    }
+}
+
+/** Three fanned-out polaroids, taped together, with the name on the top one. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PolaroidStack(
+    name: String,
+    items: List<Entry>,
+    cover: String?,
+    tapeRes: Int?,
+    tilt: Float,
+    onClick: () -> Unit,
+    onLongPress: (() -> Unit)?
+) {
+    // Up to three covers: the chosen one on top, then photos, then other items (blank paper).
+    val coverEntry = cover?.let { c -> items.firstOrNull { c in it.photos } }
+    val auto = items.filter { it.photos.isNotEmpty() } + items.filter { it.photos.isEmpty() }
+    val covers = (listOfNotNull(coverEntry) + (auto - setOfNotNull(coverEntry))).take(3)
+    Box(
+        Modifier
+            .size(width = 112.dp, height = 150.dp)
+            .graphicsLayer { rotationZ = tilt }
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongPress,
+                onClickLabel = "Open $name",
+                onLongClickLabel = if (onLongPress != null) "Folder options" else null
+            )
+    ) {
+        val angles = listOf(-9f, 7f, -1f)
+        (0 until 3).forEach { i ->
+            val entry = covers.getOrNull(2 - i) // the newest item ends on top
+            Column(
+                Modifier
+                    .padding(start = (10 + i * 4).dp, top = (10 - i * 2).dp)
+                    .size(width = 84.dp, height = 100.dp)
+                    .graphicsLayer { rotationZ = angles[i] }
+                    .background(Color(0xFFFFFDF8))
+                    .border(0.5.dp, ink.copy(alpha = 0.12f))
+                    .padding(start = 5.dp, end = 5.dp, top = 5.dp)
+            ) {
+                val photo = if (entry != null && entry == coverEntry) cover else entry?.photos?.firstOrNull()
+                if (photo != null) {
+                    PhotoSquare(photo, Modifier.fillMaxWidth().height(68.dp))
+                } else {
+                    Box(Modifier.fillMaxWidth().height(68.dp).background(coral.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
+                        if (entry != null) Text(entry.title.take(18), fontSize = 10.sp, color = ink.copy(alpha = 0.6f), maxLines = 2, modifier = Modifier.padding(4.dp))
+                    }
+                }
+                if (i == 2) Text(
+                    name,
+                    fontFamily = handFont(),
+                    fontSize = 14.sp,
+                    color = ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 3.dp)
+                )
+            }
+        }
+        if (tapeRes != null) Image(
+            painter = painterResource(tapeRes),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.padding(start = 34.dp).size(width = 46.dp, height = 14.dp).graphicsLayer { rotationZ = -8f }
+        )
+        Text(
+            if (items.size == 1) "1 item" else "${items.size} items",
+            fontSize = 11.sp,
+            color = ink.copy(alpha = 0.6f),
+            modifier = Modifier.align(Alignment.BottomStart).padding(start = 14.dp, bottom = 4.dp)
+        )
+    }
+}
+
+/** Inside a sub-folder: ‹ back, then "Folder › Sub-folder". */
+@Composable
+internal fun SubfolderPath(folder: String, sub: String, tapeRes: Int?, onBack: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onBack) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to $folder", tint = ink)
+        }
+        Text(
+            folder,
+            fontFamily = handFont(),
+            fontSize = 16.sp,
+            color = ink.copy(alpha = 0.6f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 120.dp).clickable(onClickLabel = "Back to $folder", onClick = onBack)
+        )
+        Text("  ›  ", color = ink.copy(alpha = 0.5f))
+        if (tapeRes != null) {
+            Image(
+                painter = painterResource(tapeRes),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.size(width = 26.dp, height = 10.dp).graphicsLayer { rotationZ = -4f }
+            )
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(sub, fontFamily = handFont(), fontSize = 20.sp, fontWeight = FontWeight.Bold, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
+ * The thin line under the stacks: "Loose in Porto" (items not in a sub-folder) or, with
+ * "Show all" on, "Everything in Porto" (sub-folder items too).
+ */
+@Composable
+internal fun LooseDivider(folder: String, showAll: Boolean, onShowAllChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f).height(1.dp).background(ink.copy(alpha = 0.15f)))
+        Text(
+            if (showAll) "  Everything in $folder  " else "  Loose in $folder  ",
+            fontSize = 12.sp,
+            color = ink.copy(alpha = 0.55f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 200.dp)
+        )
+        Box(Modifier.weight(1f).height(1.dp).background(ink.copy(alpha = 0.15f)))
+        Spacer(Modifier.width(8.dp))
+        Text("Show all", fontSize = 12.sp, color = ink.copy(alpha = 0.6f))
+        Spacer(Modifier.width(4.dp))
+        androidx.compose.material3.Switch(
+            checked = showAll,
+            onCheckedChange = onShowAllChange,
+            modifier = Modifier.graphicsLayer { scaleX = 0.75f; scaleY = 0.75f }
+        )
+    }
+}
+
+/** Long-press on a stack: rename or delete (the items stay in the folder, loose). */
+@Composable
+internal fun SubfolderMenuDialog(
+    folder: String,
+    sub: String,
+    count: Int,
+    onRename: () -> Unit,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit,
+    /** null = no photos inside, so nothing to choose. */
+    onChooseCover: (() -> Unit)? = null
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("$folder › $sub") },
+        text = {
+            Column {
+                Text(if (count == 1) "1 item" else "$count items", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(6.dp))
+                TextButton(onClick = onRename) { Text("Rename") }
+                if (onChooseCover != null) TextButton(onClick = onChooseCover) { Text("Choose cover") }
+                TextButton(onClick = onDelete) { Text("Delete folder", color = MaterialTheme.colorScheme.error) }
+                Text("Deleting keeps the items in $folder.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+    )
+}
+
+/** "Choose cover": every photo in the sub-folder; the chosen one sits on top of its stack. */
+@Composable
+internal fun CoverPickerDialog(sub: String, photos: List<String>, current: String?, onPick: (String?) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Cover of $sub") },
+        text = {
+            Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                photos.chunked(3).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { path ->
+                            PhotoSquare(
+                                path,
+                                Modifier
+                                    .size(76.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .border(if (path == current) 3.dp else 0.dp, if (path == current) coral else Color.Transparent, RoundedCornerShape(8.dp))
+                                    .clickable(onClickLabel = "Use as cover") { onPick(path) }
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onPick(null) }) { Text("Automatic") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+/** In an item's details: which folder (or "Folder › Sub-folder") it is in. With [styled], the folder's tape and color. */
+@Composable
+internal fun FolderLine(entry: Entry, styled: Boolean) {
+    if (entry.folder.isBlank()) return
+    val tapeRes = if (styled) Folders.tapeRes(entry.folder) else null
+    val tint = if (styled) Folders.tint(entry.folder) else null
+    Row(
+        Modifier
+            .background(tint ?: ink.copy(alpha = 0.06f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (tapeRes != null) {
+            Image(
+                painter = painterResource(tapeRes),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.size(width = 20.dp, height = 9.dp)
+            )
+        } else {
+            Icon(Icons.Outlined.Folder, contentDescription = null, tint = ink.copy(alpha = 0.55f), modifier = Modifier.size(14.dp))
+        }
+        Spacer(Modifier.width(6.dp))
+        Text(
+            if (entry.subfolder.isBlank()) entry.folder else "${entry.folder} › ${entry.subfolder}",
+            fontSize = 13.sp,
+            color = ink.copy(alpha = 0.75f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/** With 2+ photos on a new Photo item: one polaroid per photo, or one post with them all. */
+@Composable
+internal fun ImportChoice(count: Int, onePerPhoto: Boolean, onChange: (Boolean) -> Unit) {
+    val forced = count > MAX_PHOTOS
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FolderPill("One polaroid each", onePerPhoto || forced) { onChange(true) }
+            if (!forced) FolderPill("All in one post", !onePerPhoto) { onChange(false) }
+        }
+        Text(
+            if (forced) "More than $MAX_PHOTOS photos: each one becomes its own polaroid."
+            else if (onePerPhoto) "$count polaroids, each with its own decoration."
+            else "One post with $count photos.",
+            color = Color.Gray,
+            fontSize = 12.sp
+        )
     }
 }

@@ -94,7 +94,9 @@ data class Entry(
      */
     val pos: Long = created,
     /** The folder this item is in, by name ("" = none). See [Folders]. */
-    val folder: String = ""
+    val folder: String = "",
+    /** The sub-folder inside [folder] ("" = loose in the folder). One level only. */
+    val subfolder: String = ""
 )
 
 /** How an item is saved on the phone (also used for the friend's copy). */
@@ -106,6 +108,7 @@ internal fun Entry.toJson(): JSONObject = JSONObject().apply {
     put("tape", tape); put("sticker", sticker)
     put("pos", pos)
     if (folder.isNotEmpty()) put("folder", folder)
+    if (folder.isNotEmpty() && subfolder.isNotEmpty()) put("subfolder", subfolder)
 }
 
 /**
@@ -130,7 +133,8 @@ internal fun entryFromJson(o: JSONObject): Entry {
         tape = o.optString("tape"),
         sticker = o.optString("sticker"),
         pos = o.optLong("pos", 0L).takeIf { it > 0L } ?: o.optLong("created"),
-        folder = Folders.cleanName(o.optString("folder"))
+        folder = Folders.cleanName(o.optString("folder")),
+        subfolder = Folders.cleanSub(o.optString("folder"), o.optString("subfolder"))
     )
 }
 
@@ -264,6 +268,16 @@ fun KifKifApp(
     var mineFolder by remember { mutableStateOf<String?>(null) }
     var addFolder by remember { mutableStateOf("") }
     var editFolder by remember { mutableStateOf("") }
+    // Sub-folders: the open one inside mineFolder (null = the folder itself), and the add / edit choice.
+    var mineSub by remember { mutableStateOf<String?>(null) }
+    var addSub by remember { mutableStateOf("") }
+    var editSub by remember { mutableStateOf("") }
+    var subMenuFor by remember { mutableStateOf<String?>(null) }
+    var coverFor by remember { mutableStateOf<String?>(null) }
+    // Several photos on a new Photo item: one polaroid each, or all in one post.
+    var onePerPhoto by remember { mutableStateOf(false) }
+    var renameSubFor by remember { mutableStateOf<String?>(null) }
+    var deleteSubFor by remember { mutableStateOf<String?>(null) }
     /** Where a new folder goes once named: "tab", "add", "edit" or "move" (null = no dialog). */
     var newFolderFor by remember { mutableStateOf<String?>(null) }
     var folderMenuFor by remember { mutableStateOf<String?>(null) }
@@ -273,21 +287,31 @@ fun KifKifApp(
     val allFolders = Folders.all(entries)
     // The open folder was deleted or renamed elsewhere (e.g. a restored backup): show everything.
     LaunchedEffect(allFolders) { if (mineFolder != null && mineFolder !in allFolders) mineFolder = null }
+    val mineSubs = mineFolder?.let { Folders.subsOf(it, entries) }.orEmpty()
+    LaunchedEffect(mineFolder, mineSubs) { if (mineSub != null && mineSub !in mineSubs) mineSub = null }
+    /** Add / edit window: inside a folder, the folder and its sub-folders; elsewhere, folders only. */
+    val pickerRefs = mineFolder?.let { f -> listOf(FolderRef(f)) + mineSubs.map { FolderRef(f, it) } }
+        ?: allFolders.map { FolderRef(it) }
+    /** Move to folder: inside a folder, its sub-folders first, then the other folders; elsewhere, folders only. */
+    val moveRefs = mineFolder?.let { f -> listOf(FolderRef(f)) + mineSubs.map { FolderRef(f, it) } + (allFolders - f).map { FolderRef(it) } }
+        ?: allFolders.map { FolderRef(it) }
 
     // Android's photo picker: choose several photos at once, no permission needed
     // (Android only grants access to the photos the user picks).
     val photoPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickMultipleVisualMedia(MAX_PHOTOS)
+        ActivityResultContracts.PickMultipleVisualMedia(MAX_IMPORT)
     ) { uris: List<Uri> ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         val editing = editingEntry != null
         val current = if (editing) editPhotos else addPhotos
-        val room = MAX_PHOTOS - current.size
+        // A new Photo item may take up to MAX_IMPORT photos (one polaroid each); anything else, MAX_PHOTOS.
+        val limit = if (!editing && addKind == "Photo") MAX_IMPORT else MAX_PHOTOS
+        val room = limit - current.size
         scope.launch {
             photoBusy = true
             val saved = uris.take(room).mapNotNull { savePhotoShrunk(context, it) }
             val message = when {
-                uris.size > room -> "Only $MAX_PHOTOS photos per item: kept the first ${saved.size}."
+                uris.size > room -> "Only $limit photos here: kept the first ${saved.size}."
                 saved.size < uris.size -> "One photo couldn't be saved. Please try another one."
                 else -> ""
             }
@@ -367,6 +391,8 @@ fun KifKifApp(
         addTape = ""
         addSticker = ""
         addFolder = ""
+        addSub = ""
+        onePerPhoto = content.images.size > MAX_PHOTOS
         showAdd = true
         if (content.images.isNotEmpty()) {
             photoBusy = true
@@ -428,6 +454,7 @@ fun KifKifApp(
                             TextButton(onClick = {
                                 selectedIds = entries
                                     .filter { mineFolder == null || it.folder == mineFolder }
+                                    .filter { mineFolder == null || it.subfolder == mineSub.orEmpty() }
                                     .filter { mineShelf.kind == null || it.kind == mineShelf.kind }
                                     .map { it.id }.toSet()
                             }) { Text("Select all") }
@@ -446,8 +473,10 @@ fun KifKifApp(
                     fun startAdd(kind: String) {
                         title = ""; detail = ""; link = ""; addPhotos = emptyList(); photoError = ""; shareHint = ""
                         sharedText = ""; addTape = ""; addSticker = ""
-                        addFolder = mineFolder.orEmpty() // added inside the open folder
+                        addFolder = mineFolder.orEmpty() // added inside the open folder…
+                        addSub = if (mineFolder != null) mineSub.orEmpty() else "" // …and sub-folder
                         addKind = kind
+                        onePerPhoto = false
                         eventDate = if (kind == "Event" && mineShelf == Shelf.Events) calendarSelectedDate.toString()
                         else LocalDate.now().toString()
                         eventTime = ""
@@ -493,10 +522,16 @@ fun KifKifApp(
                                     }
                                     HorizontalDivider()
                                     DropdownMenuItem(
-                                        text = { Text("Folder") },
+                                        text = {
+                                            Column {
+                                                Text("Folder")
+                                                mineFolder?.let { Text("inside $it", style = MaterialTheme.typography.bodySmall, color = Color.Gray) }
+                                            }
+                                        },
                                         onClick = {
                                             showAddMenu = false
-                                            newFolderFor = "tab" // creates it and opens it
+                                            // In a folder: a sub-folder inside it. Otherwise a new folder (tab). Either opens.
+                                            newFolderFor = if (mineFolder != null) "sub" else "tab"
                                         }
                                     )
                                 }
@@ -596,6 +631,14 @@ fun KifKifApp(
                     onFolderLongPress = { folderMenuFor = it },
                     onToggleFolderTab = { name -> Folders.setShownAsTab(context, entries, name, name in Folders.hidden) },
                     onReorderFolders = { Folders.reorder(context, entries, it) },
+                    subfolder = mineSub,
+                    onSubfolderChange = { mineSub = it; selectedIds = emptySet() },
+                    onNewSubfolder = { newFolderFor = "sub" },
+                    onSubfolderLongPress = { subMenuFor = it },
+                    subfoldersOf = { Folders.subsOf(it, entries) },
+                    showAllInFolder = Folders.showAll,
+                    onShowAllInFolderChange = { Folders.setShowAll(context, it) },
+                    coverOf = { f, s -> Folders.coverOf(f, s) },
                     foldersFolded = Folders.folded,
                     onFoldersFoldedChange = { Folders.setFolded(context, it) }
                 )
@@ -630,8 +673,12 @@ fun KifKifApp(
                             busy = photoBusy,
                             onAdd = { pickPhotos() },
                             onRemove = { path -> addPhotos = addPhotos - path },
-                            onMakeCover = { path -> addPhotos = listOf(path) + (addPhotos - path) }
+                            onMakeCover = { path -> addPhotos = listOf(path) + (addPhotos - path) },
+                            max = if (addKind == "Photo") MAX_IMPORT else MAX_PHOTOS
                         )
+                        if (addKind == "Photo" && addPhotos.size >= 2) {
+                            ImportChoice(addPhotos.size, onePerPhoto, onChange = { onePerPhoto = it })
+                        }
                         if (photoError.isNotBlank()) Text(photoError, color = MaterialTheme.colorScheme.error)
                         if (addKind == "Event") {
                             OutlinedButton(onClick = {
@@ -653,7 +700,7 @@ fun KifKifApp(
                             Text("You can find this event later in the calendar.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
                         }
                         OutlinedTextField(value = detail, onValueChange = { detail = it }, label = { Text("A little note (optional)") }, minLines = 2)
-                        FolderPicker(allFolders, addFolder, onChange = { addFolder = it }, onNew = { newFolderFor = "add" })
+                        FolderPicker(pickerRefs, FolderRef(addFolder, addSub), onChange = { addFolder = it.folder; addSub = it.sub }, onNew = { newFolderFor = if (mineFolder != null) "addsub" else "add" })
                         DecorationPicker(addTape, addSticker, onTape = { addTape = it }, onSticker = { addSticker = it })
                     }
                 },
@@ -662,6 +709,25 @@ fun KifKifApp(
                         // A photo item needs a photo but no title; everything else needs a title.
                         if (addKind == "Photo" && addPhotos.isEmpty()) {
                             photoError = "Choose at least one photo."
+                        } else if (addKind != "Photo" && addPhotos.size > MAX_PHOTOS) {
+                            photoError = "Up to $MAX_PHOTOS photos on this type: remove some, or switch to Photo."
+                        } else if (addKind == "Photo" && addPhotos.size >= 2 && (onePerPhoto || addPhotos.size > MAX_PHOTOS)) {
+                            // One polaroid per photo: blank captions, same folder, each its own automatic decoration.
+                            val now = System.currentTimeMillis()
+                            val made = addPhotos.mapIndexed { i, photo ->
+                                Entry(
+                                    kind = "Photo",
+                                    title = "",
+                                    photos = listOf(photo),
+                                    created = now - i, // keeps the picked order, first photo on top
+                                    pos = now - i,
+                                    folder = addFolder,
+                                    subfolder = if (addFolder.isBlank()) "" else addSub
+                                )
+                            }
+                            entries = entries + made
+                            saveEntries(context, entries)
+                            showAdd = false
                         } else if (title.isNotBlank() || addKind == "Photo") {
                             val item = Entry(
                                 kind = addKind,
@@ -673,7 +739,8 @@ fun KifKifApp(
                                 eventTime = if (addKind == "Event") eventTime.trim() else "",
                                 tape = addTape,
                                 sticker = addSticker,
-                                folder = addFolder
+                                folder = addFolder,
+                                subfolder = if (addFolder.isBlank()) "" else addSub
                             )
                             entries = entries + item
                             saveEntries(context, entries)
@@ -775,6 +842,7 @@ fun KifKifApp(
                         if (entry.detail.isNotBlank()) Text(entry.detail)
                         PhotoGallery(entry.photos)
                         if (entry.kind != "Photo" && entry.uri.isNotBlank()) LinkPill(entry.uri)
+                        FolderLine(entry, styled = true)
                         Text("Saved on this device", color = Color.Gray, style = MaterialTheme.typography.labelSmall)
                     }
                 },
@@ -792,6 +860,7 @@ fun KifKifApp(
                             editPhotoError = ""
                             editKind = entry.kind
                             editFolder = entry.folder
+                            editSub = entry.subfolder
                             editingEntry = entry
                             selected = null
                         }) { Text("Edit") }
@@ -860,7 +929,7 @@ fun KifKifApp(
                             label = { Text("A little note") },
                             minLines = 2
                         )
-                        FolderPicker(allFolders, editFolder, onChange = { editFolder = it }, onNew = { newFolderFor = "edit" })
+                        FolderPicker(pickerRefs, FolderRef(editFolder, editSub), onChange = { editFolder = it.folder; editSub = it.sub }, onNew = { newFolderFor = if (mineFolder != null) "editsub" else "edit" })
                         DecorationPicker(editTape, editSticker, onTape = { editTape = it }, onSticker = { editSticker = it })
                     }
                 },
@@ -879,7 +948,8 @@ fun KifKifApp(
                                 eventTime = if (editKind == "Event") editEventTime.trim() else entry.eventTime,
                                 tape = editTape,
                                 sticker = editSticker,
-                                folder = editFolder
+                                folder = editFolder,
+                                subfolder = if (editFolder.isBlank()) "" else editSub
                             )
                             entries = entries.map { if (it.id == entry.id) updated else it }
                             saveEntries(context, entries)
@@ -917,9 +987,9 @@ fun KifKifApp(
         if (showMoveToFolder) {
             MoveToFolderDialog(
                 count = selectedIds.size,
-                folders = allFolders,
-                onMove = { name ->
-                    entries = entries.map { if (it.id in selectedIds) it.copy(folder = name) else it }
+                refs = moveRefs,
+                onMove = { ref ->
+                    entries = entries.map { if (it.id in selectedIds) it.copy(folder = ref.folder, subfolder = ref.sub) else it }
                     saveEntries(context, entries)
                     selectedIds = emptySet()
                     showMoveToFolder = false
@@ -931,17 +1001,28 @@ fun KifKifApp(
 
         newFolderFor?.let { target ->
             FolderNameDialog(
-                title = "New folder",
+                title = if (target in setOf("sub", "addsub", "editsub")) "New folder in ${mineFolder.orEmpty()}" else "New folder",
                 initial = "",
                 confirm = "Create",
                 onConfirm = { raw ->
-                    val name = Folders.add(context, entries, raw)
+                    val parent = mineFolder
+                    val name = if (target in setOf("sub", "addsub", "editsub")) {
+                        // A sub-folder of the open folder: opened ("sub"), or chosen in the add / edit window.
+                        if (parent != null) Folders.addSub(context, entries, parent, raw)?.let { sub ->
+                            when (target) {
+                                "sub" -> mineSub = sub
+                                "addsub" -> { addFolder = parent; addSub = sub }
+                                else -> { editFolder = parent; editSub = sub }
+                            }
+                        }
+                        null // handled above
+                    } else Folders.add(context, entries, raw)
                     if (name != null) when (target) {
                         "tab" -> mineFolder = name
-                        "add" -> addFolder = name
-                        "edit" -> editFolder = name
+                        "add" -> { addFolder = name; addSub = "" }
+                        "edit" -> { editFolder = name; editSub = "" }
                         "move" -> {
-                            entries = entries.map { if (it.id in selectedIds) it.copy(folder = name) else it }
+                            entries = entries.map { if (it.id in selectedIds) it.copy(folder = name, subfolder = "") else it }
                             saveEntries(context, entries)
                             selectedIds = emptySet()
                         }
@@ -988,6 +1069,76 @@ fun KifKifApp(
                 },
                 onDismiss = { renameFolderFor = null }
             )
+        }
+
+        // ---------------------------------------------------------- sub-folders (one level)
+        val subParent = mineFolder
+        if (subParent != null) {
+            subMenuFor?.let { sub ->
+                SubfolderMenuDialog(
+                    folder = subParent,
+                    sub = sub,
+                    count = entries.count { it.folder == subParent && it.subfolder == sub },
+                    onRename = { subMenuFor = null; renameSubFor = sub },
+                    onDelete = { subMenuFor = null; deleteSubFor = sub },
+                    onDismiss = { subMenuFor = null },
+                    onChooseCover = if (entries.any { it.folder == subParent && it.subfolder == sub && it.photos.isNotEmpty() })
+                        ({ subMenuFor = null; coverFor = sub }) else null
+                )
+            }
+            coverFor?.let { sub ->
+                CoverPickerDialog(
+                    sub = sub,
+                    photos = entries.filter { it.folder == subParent && it.subfolder == sub }
+                        .sortedByDescending { it.created }.flatMap { it.photos }.distinct(),
+                    current = Folders.coverOf(subParent, sub),
+                    onPick = { photo -> Folders.setCover(context, subParent, sub, photo); coverFor = null },
+                    onDismiss = { coverFor = null }
+                )
+            }
+            renameSubFor?.let { old ->
+                FolderNameDialog(
+                    title = "Rename folder",
+                    initial = old,
+                    confirm = "Rename",
+                    onConfirm = { raw ->
+                        Folders.renameSub(context, entries, subParent, old, raw)?.let { (name, updated) ->
+                            if (updated != entries) {
+                                entries = updated
+                                saveEntries(context, entries)
+                            }
+                            if (mineSub == old) mineSub = name
+                        }
+                        renameSubFor = null
+                    },
+                    onDismiss = { renameSubFor = null }
+                )
+            }
+            deleteSubFor?.let { sub ->
+                val count = entries.count { it.folder == subParent && it.subfolder == sub }
+                AlertDialog(
+                    onDismissRequest = { deleteSubFor = null },
+                    title = { Text("Delete \"$sub\"?") },
+                    text = {
+                        Text(
+                            if (count == 0) "The folder is empty."
+                            else "The ${if (count == 1) "item stays" else "$count items stay"} in $subParent, outside any folder."
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            val updated = Folders.deleteSub(context, entries, subParent, sub)
+                            if (updated != entries) {
+                                entries = updated
+                                saveEntries(context, entries)
+                            }
+                            if (mineSub == sub) mineSub = null
+                            deleteSubFor = null
+                        }) { Text("Delete") }
+                    },
+                    dismissButton = { TextButton(onClick = { deleteSubFor = null }) { Text("Cancel") } }
+                )
+            }
         }
 
         deleteFolderFor?.let { name ->
@@ -1159,6 +1310,7 @@ private fun FriendEntryDialog(entry: Entry, friendName: String, onClose: () -> U
                 PhotoGallery(entry.photos)
                 // Links come from the other phone: the pill only opens normal web addresses.
                 if (entry.kind != "Photo" && entry.uri.isNotBlank()) LinkPill(entry.uri)
+                FolderLine(entry, styled = false)
                 Text(if (friendName.isNotBlank()) "From $friendName" else "From your friend", color = Color.Gray, style = MaterialTheme.typography.labelSmall)
             }
         },
@@ -1184,6 +1336,8 @@ private fun FriendCollection(modifier: Modifier = Modifier) {
     var selected by remember { mutableStateOf<Entry?>(null) }
     var folder by remember { mutableStateOf<String?>(null) }
     var foldersFolded by remember { mutableStateOf(false) }
+    var sub by remember { mutableStateOf<String?>(null) }
+    var showAll by remember { mutableStateOf(false) }
     // The friend's folders, from their items: the one with the newest item first.
     val friendFolders = friend?.entries.orEmpty()
         .filter { it.folder.isNotBlank() }
@@ -1227,7 +1381,11 @@ private fun FriendCollection(modifier: Modifier = Modifier) {
         folder = folder,
         onFolderChange = { folder = it },
         foldersFolded = foldersFolded,
-        onFoldersFoldedChange = { foldersFolded = it }
+        onFoldersFoldedChange = { foldersFolded = it },
+        subfolder = sub,
+        onSubfolderChange = { sub = it },
+        showAllInFolder = showAll,
+        onShowAllInFolderChange = { showAll = it }
     )
     selected?.let { entry -> FriendEntryDialog(entry, friendName = name, onClose = { selected = null }) }
 }

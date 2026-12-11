@@ -148,7 +148,20 @@ internal fun CollectionView(
     onReorderFolders: ((List<String>) -> Unit)? = null,
     /** The folder tab row folded to one tab (see [FolderTabs]). */
     foldersFolded: Boolean = false,
-    onFoldersFoldedChange: (Boolean) -> Unit = {}
+    onFoldersFoldedChange: (Boolean) -> Unit = {},
+    /** The open sub-folder of [folder] (null = the folder itself, with its stacks). */
+    subfolder: String? = null,
+    onSubfolderChange: (String?) -> Unit = {},
+    /** Own collection only: new sub-folder in the open folder, and a stack's menu. */
+    onNewSubfolder: (() -> Unit)? = null,
+    onSubfolderLongPress: ((String) -> Unit)? = null,
+    /** The sub-folders of a folder (default: from the items alone, as on the friend's collection). */
+    subfoldersOf: ((String) -> List<String>)? = null,
+    /** Inside a folder: also show its sub-folders' items ("Show all"). */
+    showAllInFolder: Boolean = false,
+    onShowAllInFolderChange: (Boolean) -> Unit = {},
+    /** The chosen top photo of a sub-folder's stack (own collection). */
+    coverOf: (folder: String, sub: String) -> String? = { _, _ -> null }
 ) {
     val hand = handFont()
     // Which sections are folded in the All view: all of them at first, for a clean, closed look.
@@ -171,7 +184,7 @@ internal fun CollectionView(
             FolderTabs(
                 tabs = tabFolders,
                 selected = folder,
-                onSelect = onFolderChange,
+                onSelect = { onFolderChange(it); onSubfolderChange(null) },
                 onMore = { showFolderList = true },
                 onNew = onNewFolder,
                 onLongPress = onFolderLongPress,
@@ -193,7 +206,25 @@ internal fun CollectionView(
 
         // The open folder applies to every view, the calendar included.
         val inFolder = if (folder == null) entries else entries.filter { it.folder == folder }
-        val visible = inFolder
+        val subs = when {
+            folder == null -> emptyList()
+            subfoldersOf != null -> subfoldersOf(folder)
+            else -> entries.filter { it.folder == folder && it.subfolder.isNotBlank() }.map { it.subfolder }.distinct().sorted()
+        }
+        // Inside a folder: its loose items, with its sub-folders as stacks above; inside a sub-folder: its items.
+        val inPlace = when {
+            folder == null -> inFolder
+            subfolder != null -> inFolder.filter { it.subfolder == subfolder }
+            showAllInFolder -> inFolder
+            else -> inFolder.filter { it.subfolder.isBlank() }
+        }
+        val showStacks = folder != null && subfolder == null && shelf != Shelf.Events && subs.isNotEmpty()
+        val folderTape = if (folder != null && onNewFolder != null) Folders.tapeRes(folder) else null
+        androidx.activity.compose.BackHandler(enabled = subfolder != null) { onSubfolderChange(null) }
+        if (folder != null && subfolder != null) {
+            SubfolderPath(folder, subfolder, folderTape) { onSubfolderChange(null) }
+        }
+        val visible = inPlace
             .filter { shelf.kind == null || it.kind == shelf.kind }
             .sortedByDescending { it.pos }
         val byId = visible.associateBy { it.id }
@@ -210,9 +241,15 @@ internal fun CollectionView(
             }
         }
 
-        /** The folder label on cards: only in the All view, when no folder is open. */
-        fun labelFor(entry: Entry): String? =
-            entry.folder.takeIf { it.isNotBlank() && shelf == Shelf.All && folder == null }
+        /**
+         * The folder label on cards: in the All view with no folder open (the folder only), and
+         * inside a folder with "Show all" on (the item's sub-folder, if any).
+         */
+        fun labelFor(entry: Entry): String? = when {
+            folder == null -> entry.folder.takeIf { it.isNotBlank() && shelf == Shelf.All }
+            subfolder == null && showAllInFolder -> entry.subfolder.takeIf { it.isNotBlank() }
+            else -> null
+        }
 
         /** A card of the wall: draggable on the user's own collection, plain on the friend's. */
         @Composable
@@ -248,10 +285,15 @@ internal fun CollectionView(
 
         when {
             shelf == Shelf.Events ->
-                EventCalendar(inFolder, onSelect, calendarDate, onCalendarDateChange)
+                EventCalendar(if (subfolder != null) inPlace else inFolder, onSelect, calendarDate, onCalendarDateChange)
 
-            visible.isEmpty() -> Box(Modifier.fillMaxSize().padding(bottom = 80.dp), contentAlignment = Alignment.Center) {
-                if (folder != null && inFolder.isEmpty()) {
+            visible.isEmpty() && !showStacks -> Box(Modifier.fillMaxSize().padding(bottom = 80.dp), contentAlignment = Alignment.Center) {
+                if (folder != null && subfolder != null && inPlace.isEmpty()) {
+                    PolaroidNote(
+                        "Nothing in $subfolder yet",
+                        if (onNewFolder != null) "Add something with + while this folder is open." else "This folder is empty for now."
+                    )
+                } else if (folder != null && inFolder.isEmpty()) {
                     PolaroidNote(
                         "Nothing in $folder yet",
                         if (onNewFolder != null) "Add something with + while this folder is open." else "This folder is empty for now."
@@ -267,6 +309,23 @@ internal fun CollectionView(
                 verticalItemSpacing = 14.dp,
                 modifier = Modifier.fillMaxSize()
             ) {
+                if (showStacks && folder != null) {
+                    item(key = "stacks", span = StaggeredGridItemSpan.FullLine) {
+                        SubfolderStacks(
+                            folder = folder,
+                            subs = subs,
+                            entries = entries,
+                            tapeRes = folderTape,
+                            onOpen = { onSubfolderChange(it) },
+                            onNew = onNewSubfolder,
+                            onLongPress = onSubfolderLongPress,
+                            coverOf = { sub -> coverOf(folder, sub) }
+                        )
+                    }
+                    item(key = "loose", span = StaggeredGridItemSpan.FullLine) {
+                        LooseDivider(folder, showAllInFolder, onShowAllInFolderChange)
+                    }
+                }
                 if (shelf == Shelf.All) {
                     // One folding banner per type, with its count. The type with the most
                     // recently added item comes first (editing doesn't move anything).
@@ -297,7 +356,7 @@ internal fun CollectionView(
             folders = folders,
             counts = entries.filter { it.folder.isNotBlank() }.groupingBy { it.folder }.eachCount(),
             hidden = folders.toSet() - tabFolders.toSet(),
-            onPick = { onFolderChange(it); showFolderList = false },
+            onPick = { onFolderChange(it); onSubfolderChange(null); showFolderList = false },
             onToggleTab = onToggleFolderTab,
             onNew = onNewFolder?.let { new -> { showFolderList = false; new() } },
             onDismiss = { showFolderList = false },

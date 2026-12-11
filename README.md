@@ -38,18 +38,18 @@ Every tape, sticker, icon and background in the app is hand-drawn by me. The dev
 
 ## Features ✨
 
-- **A scrapbook wall:** places, links, photos, notes and events as paper cards with washi tape and stickers, each with up to three photos (limited number of photos on purpose, choose the special ones!).
+- **A scrapbook wall:** places, links, photos, notes and events as paper cards with washi tape and stickers, each with up to three photos (limited number of photos on purpose, choose the special ones!). Got a whole camera roll from a trip? Pick up to 20 photos at once and each becomes its own polaroid.
 - **Decorate it your way:** pick the tape and sticker of each item, or let the app choose for you, from the tapes and stickers you allow for each type.
 - **Arrange your wall:** long-press a card and move it to change its place; your friend sees your arrangement too.
-- **Folders:** group items by trip, project or anything you like (e.g. "Porto"), as binder tabs above your wall. Give each folder a washi tape and a color, choose which folders appear as tabs and in what order, and fold the tabs away when you don't need them. Your friend sees your folders too.
-- **Easy to browse:** filter by type, fold sections in the "All" view, and see your events on a calendar, with a list of the month's events.
-- **Handy details:** open places in your maps app, share any item with friends who don't have KifKif, change an item's type (a photo can become a place).
+- **Folders:** group items by trip, project or anything you like (e.g. "Porto"), as binder tabs above your wall. Give each folder a washi tape and a color, choose which folders appear as tabs and in what order, and fold the tabs away when you don't need them. Inside a folder, keep sub-folders (e.g. "Restaurants" or "Sky" in Porto), shown as little stacks of polaroids (pick each stack's cover, or "Show all" to see everything in the folder at once). Your friend sees your folders too.
+- **Easy to browse:** filter by type, fold sections in the "All" view (it opens neatly folded), and see your events on a calendar, with a list of the month's events.
+- **Handy details:** see which folder an item belongs to, open places in your maps app, share any item with friends who don't have KifKif, change an item's type (a photo can become a place).
 - **Pair once, face to face:** one phone shows a QR code, the other scans it.
 - **Sync on your Wi-Fi:** when both phones are on the same network, your collections update, end-to-end encrypted. Your friend's scrapbook appears read-only in its own tab, with a little dot on anything new.
 - **Sync from afar:** not on the same Wi-Fi? Send your collection as an encrypted file through any messenger; only your paired friend can open it.
 - **Automatic sync at home (optional):** collections stay up to date in the background, with a discreet notification when your friend adds something.
 - **Save from any app:** share a Google Maps place, a web page, a photo or some text to KifKif; it recognises the type and fills in the details for you, or adds it to an item you already have (a book title to your "Books to read" note, a website to a place).
-- **Backup:** save your whole scrapbook (items, photos and settings) in one file, and restore it later or on a new phone.
+- **Backup:** save your whole scrapbook (items, photos, folders and your look) in one file, and restore it later or on a new phone.
 - **Make it yours:** choose among hand-drawn backgrounds and fonts, set your name, and put your own photo and caption on your pairing polaroid.
 - **On your own too:** without pairing, KifKif is simply a personal scrapbook.
 ## Privacy 🛰

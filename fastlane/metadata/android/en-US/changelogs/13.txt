@@ -1,3 +1,6 @@
-• New "Folder" option in the + button
-• The All view opens with every section folded, for a clean look; a new item opens its section
-• Backups now bring back your whole look: folder tapes, colors and tabs, and the decorations chosen for each type
+• Folders inside folders, shown as stacks of polaroids; choose each stack's cover, or "Show all" to see everything in a folder
+• Import many photos at once as separate polaroids
+• An item's details show which folder it's in
+• "Folder" in the + button; the All view opens folded
+• Backups bring back your whole look
+• New "Sky" background

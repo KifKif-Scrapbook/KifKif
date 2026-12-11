@@ -75,6 +75,7 @@ val BACKGROUNDS = listOf(
     BackgroundOption("grid", "Grid paper", R.drawable.background_grid, Color(0xFFE26F96)),
     BackgroundOption("daisies", "Daisies", R.drawable.background_daisies, Color(0xFFEE8445)),
     BackgroundOption("sage", "Sage", R.drawable.background_sage, Color(0xFF6B8C55)),
+    BackgroundOption("sky", "Sky", R.drawable.background_sky, Color(0xFF3F7EA6)),
     BackgroundOption("kraft", "Kraft", R.drawable.background_kraft, Color(0xFFB56B4B))
 )
 
@@ -575,7 +576,7 @@ internal fun SettingsScreen(
 
         // Backgrounds: small previews, tap to choose.
         Text("Background", fontFamily = hand, fontSize = 20.sp, color = ink)
-        // Two rows of four.
+        // Rows of four.
         BACKGROUNDS.chunked(4).forEach { row ->
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             row.forEach { option ->
@@ -600,6 +601,8 @@ internal fun SettingsScreen(
                     )
                 }
             }
+            // A short last row keeps the same tile size (empty cells fill the gap).
+            repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
         }
         }
 

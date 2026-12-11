@@ -13,6 +13,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,6 +55,9 @@ import kotlinx.coroutines.withContext
 
 /** Each item can have up to this many photos: pick the important ones. */
 const val MAX_PHOTOS = 3
+
+/** Photos that can be picked at once for a new Photo item, each becoming its own polaroid. */
+const val MAX_IMPORT = 20
 
 /** Longest side of a saved photo, in pixels: sharp on any phone, much lighter than the original. */
 private const val SAVED_PHOTO_PX = 2000
@@ -133,10 +138,16 @@ fun PhotoPickerRow(
     busy: Boolean,
     onAdd: () -> Unit,
     onRemove: (String) -> Unit,
-    onMakeCover: (String) -> Unit
+    onMakeCover: (String) -> Unit,
+    /** Most photos allowed here: [MAX_PHOTOS] on an item, [MAX_IMPORT] when importing several polaroids. */
+    max: Int = MAX_PHOTOS
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             photos.forEachIndexed { index, path ->
                 Box {
                     PhotoSquare(
@@ -162,7 +173,7 @@ fun PhotoPickerRow(
                 Box(Modifier.size(72.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
                 }
-            } else if (photos.size < MAX_PHOTOS) {
+            } else if (photos.size < max) {
                 Surface(
                     onClick = onAdd,
                     shape = RoundedCornerShape(8.dp),
@@ -177,6 +188,8 @@ fun PhotoPickerRow(
         }
         Text(
             when {
+                max > MAX_PHOTOS && photos.isEmpty() -> "Up to $max photos, as one post (up to $MAX_PHOTOS) or one polaroid each"
+                max > MAX_PHOTOS -> "${photos.size} of $max photos"
                 photos.isEmpty() -> "Up to $MAX_PHOTOS photos (optional)"
                 photos.size == 1 -> "1 of $MAX_PHOTOS photos"
                 else -> "${photos.size} of $MAX_PHOTOS photos · long-press one to make it the cover"
