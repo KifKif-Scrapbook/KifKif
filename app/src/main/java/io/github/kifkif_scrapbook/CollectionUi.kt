@@ -164,8 +164,13 @@ internal fun CollectionView(
     coverOf: (folder: String, sub: String) -> String? = { _, _ -> null }
 ) {
     val hand = handFont()
-    // Which sections are folded in the All view: all of them at first, for a clean, closed look.
-    val collapsed = remember { mutableStateListOf<Shelf>().apply { addAll(Shelf.values().filter { it.kind != null }) } }
+    // Photo shapes known up front, so cards keep their height (and column) while scrolling.
+    rememberPhotoShapes(entries)
+    // Which sections are folded: on the All tab, all of them at first (a clean, closed look);
+    // inside a folder or sub-folder, all open. Each keeps its own state while the app is open.
+    val collapsedAll = remember { mutableStateListOf<Shelf>().apply { addAll(Shelf.values().filter { it.kind != null }) } }
+    val collapsedInFolder = remember { mutableStateListOf<Shelf>() }
+    val collapsed = if (folder == null) collapsedAll else collapsedInFolder
     // When a new item appears, scroll back to the top so it is visible, and open its section.
     val gridState = rememberLazyStaggeredGridState()
     val newest = entries.maxByOrNull { it.created }
@@ -242,11 +247,11 @@ internal fun CollectionView(
         }
 
         /**
-         * The folder label on cards: in the All view with no folder open (the folder only), and
-         * inside a folder with "Show all" on (the item's sub-folder, if any).
+         * The folder label on cards: on the All tab (any type filter) the item's folder, and
+         * inside a folder with "Show all" on, the item's sub-folder (if any).
          */
         fun labelFor(entry: Entry): String? = when {
-            folder == null -> entry.folder.takeIf { it.isNotBlank() && shelf == Shelf.All }
+            folder == null -> entry.folder.takeIf { it.isNotBlank() }
             subfolder == null && showAllInFolder -> entry.subfolder.takeIf { it.isNotBlank() }
             else -> null
         }
@@ -934,11 +939,19 @@ private fun autoDecoration(kind: String, seed: Int): CardDecoration {
 @Composable
 private fun SampledPhoto(pathOrUri: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val bitmap by produceState<Bitmap?>(initialValue = null, pathOrUri) {
-        value = withContext(Dispatchers.IO) { decodeSampled(context, pathOrUri, 720) }
+    // A photo seen recently comes straight from memory, so a card never shows empty when scrolled back to.
+    val bitmap by produceState<Bitmap?>(initialValue = cardPhotos.get(pathOrUri), pathOrUri) {
+        if (value == null) value = withContext(Dispatchers.IO) {
+            decodeSampled(context, pathOrUri, 720)?.also { b ->
+                cardPhotos.put(pathOrUri, b)
+                photoRatios[pathOrUri] = b.width.toFloat() / b.height
+            }
+        }
     }
     val b = bitmap
-    val ratio = b?.let { (it.width.toFloat() / it.height).coerceIn(0.75f, 1.33f) } ?: 1f
+    // The card's shape is known before the photo loads (see [photoRatios]), so its height never
+    // changes once on screen: the two-column wall then keeps every card in its column.
+    val ratio = (photoRatios[pathOrUri] ?: b?.let { it.width.toFloat() / it.height } ?: 1f).coerceIn(0.75f, 1.33f)
     Box(
         modifier.fillMaxWidth().aspectRatio(ratio).background(Color(0xFFFFE5E1)),
         contentAlignment = Alignment.Center
@@ -955,6 +968,41 @@ private fun SampledPhoto(pathOrUri: String, modifier: Modifier = Modifier) {
         }
     }
 }
+
+/**
+ * Each photo's width / height, read once from the file's header (cheap, no pixels). Filled
+ * for the whole collection when the wall opens ([rememberPhotoShapes]); observed by Compose,
+ * so cards take their final shape right away.
+ */
+internal val photoRatios = androidx.compose.runtime.mutableStateMapOf<String, Float>()
+
+/** Recently shown card photos (about 1/8 of the app's memory, at most 64 MB). */
+private val cardPhotos = object : android.util.LruCache<String, Bitmap>(
+    (Runtime.getRuntime().maxMemory() / 8).coerceAtMost(64L * 1024 * 1024).toInt()
+) {
+    override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+}
+
+/** Reads the shape of every cover photo not known yet, in the background. */
+@Composable
+internal fun rememberPhotoShapes(entries: List<Entry>) {
+    val context = LocalContext.current
+    LaunchedEffect(entries) {
+        withContext(Dispatchers.IO) {
+            entries.mapNotNull { it.photos.firstOrNull() }.filter { it !in photoRatios }.forEach { path ->
+                photoRatio(context, path)?.let { photoRatios[path] = it }
+            }
+        }
+    }
+}
+
+private fun photoRatio(context: Context, pathOrUri: String): Float? = runCatching {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    val input = if (pathOrUri.startsWith("content://")) context.contentResolver.openInputStream(Uri.parse(pathOrUri))
+    else java.io.File(pathOrUri).inputStream()
+    input?.use { BitmapFactory.decodeStream(it, null, bounds) }
+    if (bounds.outWidth > 0 && bounds.outHeight > 0) bounds.outWidth.toFloat() / bounds.outHeight else null
+}.getOrNull()
 
 internal fun decodeSampled(context: Context, pathOrUri: String, targetPx: Int): Bitmap? = runCatching {
     fun open() = if (pathOrUri.startsWith("content://")) {

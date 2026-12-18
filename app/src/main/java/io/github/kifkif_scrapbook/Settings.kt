@@ -10,6 +10,17 @@ import android.Manifest
 import android.content.SharedPreferences
 import android.graphics.Typeface
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -67,6 +78,9 @@ class BackgroundOption(
     val recolorIcons: Boolean = true
 )
 
+/** The key of the "Your photo" background (a photo from the gallery). */
+const val CUSTOM_BACKGROUND = "custom"
+
 val BACKGROUNDS = listOf(
     BackgroundOption("cream", "Cream", R.drawable.kifkif_background, CoralBase, recolorIcons = false),
     BackgroundOption("peach", "Peach", R.drawable.background_peach, CoralBase, recolorIcons = false),
@@ -107,6 +121,15 @@ object AppSettings {
     var polaroidCaption by mutableStateOf("")
         private set
 
+    /** "Your photo" background: its file ("" = none chosen) and accent color (ARGB). */
+    var customBackground by mutableStateOf("")
+        private set
+    var customAccent by mutableStateOf(0)
+        private set
+    /** The accent KifKif suggested for the photo (offered first among the swatches). */
+    var customSuggested by mutableStateOf(0)
+        private set
+
     /** Background sync at home (off by default). */
     var autoSync by mutableStateOf(false)
         private set
@@ -119,9 +142,16 @@ object AppSettings {
         if (prefs != null) return
         val p = context.applicationContext.getSharedPreferences("kifkif_settings", Context.MODE_PRIVATE)
         prefs = p
-        background = p.getString("background", null)?.takeIf { key -> BACKGROUNDS.any { it.key == key } }
-            ?: BACKGROUNDS.first().key
-        font = p.getString("font", null) ?: DEFAULT_FONT
+        customBackground = p.getString("custom_bg", null)?.takeIf { java.io.File(it).isFile }.orEmpty()
+        customAccent = p.getInt("custom_accent", CoralBase.toArgb())
+        customSuggested = p.getInt("custom_suggested", customAccent)
+        background = p.getString("background", null)?.takeIf { key ->
+            BACKGROUNDS.any { it.key == key } || (key == CUSTOM_BACKGROUND && customBackground.isNotBlank())
+        } ?: BACKGROUNDS.first().key
+        // A font removed from the app (e.g. Patrick Hand in 1.4.0) falls back to KifKif's own.
+        font = p.getString("font", null)?.let { renamedFont(it) }
+            ?.takeIf { file -> file.isEmpty() || availableFonts(context).any { it.file == file } }
+            ?: DEFAULT_FONT
         myName = p.getString("name", null).orEmpty()
         polaroidPhoto = p.getString("polaroid_photo", null)?.takeIf { java.io.File(it).isFile }.orEmpty()
         polaroidCaption = p.getString("polaroid_caption", null).orEmpty()
@@ -161,6 +191,24 @@ object AppSettings {
     fun chooseBackground(key: String) {
         background = key
         prefs?.edit()?.putString("background", key)?.apply()
+    }
+
+    /** A new "Your photo" background (the previous photo file is deleted) and its accent. */
+    fun chooseCustomBackground(path: String, accent: Int) {
+        val old = customBackground
+        if (old.isNotBlank() && old != path) runCatching { java.io.File(old).delete() }
+        customBackground = path
+        customAccent = accent
+        customSuggested = accent
+        prefs?.edit()
+            ?.putString("custom_bg", path)?.putInt("custom_accent", accent)?.putInt("custom_suggested", accent)
+            ?.apply()
+        chooseBackground(CUSTOM_BACKGROUND)
+    }
+
+    fun chooseCustomAccent(accent: Int) {
+        customAccent = accent
+        prefs?.edit()?.putInt("custom_accent", accent)?.apply()
     }
 
     /** Tapes the automatic decoration may use on items of [kind] (drawing names). */
@@ -222,13 +270,23 @@ object AppSettings {
     }
 
     val backgroundOption: BackgroundOption
-        get() = BACKGROUNDS.firstOrNull { it.key == background } ?: BACKGROUNDS.first()
+        get() = if (background == CUSTOM_BACKGROUND && customBackground.isNotBlank())
+            BackgroundOption(CUSTOM_BACKGROUND, "Import", R.drawable.kifkif_background, Color(customAccent))
+        else BACKGROUNDS.firstOrNull { it.key == background } ?: BACKGROUNDS.first()
 
     val backgroundRes: Int get() = backgroundOption.res
 
     val accent: Color get() = backgroundOption.accent
 
     /** Every .ttf/.otf in assets/fonts, plus the phone's normal font. */
+    /** Font files renamed in 1.4.0: an older choice (or backup) keeps its font. */
+    fun renamedFont(file: String): String = when (file) {
+        "GoudyBookletter1911-Regular.ttf" -> "GoudyBookletter.ttf"
+        "Satisfy-Regular.ttf" -> "Satisfy.ttf"
+        "Sniglet-Regular.ttf" -> "Sniglet.ttf"
+        else -> file
+    }
+
     fun availableFonts(context: Context): List<FontOption> {
         val files = runCatching { context.assets.list("fonts")?.toList() }.getOrNull().orEmpty()
             .filter { it.endsWith(".ttf", true) || it.endsWith(".otf", true) }
@@ -256,7 +314,7 @@ private val iconFilters = mutableMapOf<String, ColorFilter>()
 internal fun iconColorFilter(): ColorFilter? {
     val option = AppSettings.backgroundOption
     if (!option.recolorIcons) return null
-    return iconFilters.getOrPut(option.key) { twoTone(option.accent) }
+    return iconFilters.getOrPut(option.key + option.accent.toArgb()) { twoTone(option.accent) }
 }
 
 private fun twoTone(accent: Color): ColorFilter {
@@ -437,12 +495,6 @@ private fun DecorationsByTypeSetting() {
     val tapes = remember(kind, version) { AppSettings.allowedTapes(kind) }
     val stickers = remember(kind, version) { AppSettings.allowedStickers(kind) }
 
-    Text("Decorations by type", fontFamily = hand, fontSize = 20.sp, color = ink)
-    Text(
-        "Choose which tapes and stickers appear automatically on each type.",
-        fontSize = 13.sp,
-        color = ink.copy(alpha = 0.65f)
-    )
     KindPicker(selectedKind = kind, onChange = { kind = it })
     Text("Tapes", fontSize = 13.sp, color = ink.copy(alpha = 0.7f))
     MultiDecorationRow(TAPE_CHOICES, tapes, wide = true) { name ->
@@ -565,76 +617,245 @@ internal fun SettingsScreen(
             modifier = Modifier.fillMaxWidth()
         )
 
+        // Everything about the scrapbook's look, folded like Notion toggles.
+        var lookOpen by remember { mutableStateOf(false) }
+        FoldHeader("Decorate your scrapbook", lookOpen, big = true) { lookOpen = !lookOpen }
+        if (lookOpen) {
+            Column(Modifier.padding(start = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                var decoOpen by remember { mutableStateOf(false) }
+                FoldHeader("Decorations", decoOpen) { decoOpen = !decoOpen }
+                Text(
+                    "Choose which tapes and stickers appear automatically on each type.",
+                    fontSize = 13.sp,
+                    color = ink.copy(alpha = 0.65f)
+                )
+                if (decoOpen) DecorationsByTypeSetting()
+
+                var bgOpen by remember { mutableStateOf(false) }
+                FoldHeader("Backgrounds", bgOpen) { bgOpen = !bgOpen }
+                if (bgOpen) {
+                // Rows of four; the last tile is "Your background".
+                (BACKGROUNDS + listOf<BackgroundOption?>(null)).chunked(4).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { maybe ->
+                        if (maybe == null) {
+                            CustomBackgroundTile(Modifier.weight(1f))
+                            return@forEach
+                        }
+                        val option: BackgroundOption = maybe
+                        val selected = AppSettings.background == option.key
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Surface(
+                                onClick = { AppSettings.chooseBackground(option.key) },
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(if (selected) 3.dp else 1.dp, if (selected) coral else Color.White),
+                                shadowElevation = if (selected) 4.dp else 1.dp,
+                                modifier = Modifier.fillMaxWidth().aspectRatio(0.45f)
+                            ) {
+                                BackgroundPreview(option.res, option.label)
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                option.label,
+                                fontFamily = hand,
+                                fontSize = 14.sp,
+                                color = if (selected) coral else ink,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    // A short last row keeps the same tile size (empty cells fill the gap).
+                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+                }
+                if (AppSettings.background == CUSTOM_BACKGROUND) CustomAccentRow()
+                }
+
+                var fontOpen by remember { mutableStateOf(false) }
+                FoldHeader("Fonts", fontOpen) { fontOpen = !fontOpen }
+                if (fontOpen) {
+                fonts.forEach { option ->
+                    val selected = AppSettings.font == option.file
+                    Surface(
+                        onClick = { AppSettings.chooseFont(option.file) },
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (selected) Color.White else PaperCream.copy(alpha = 0.85f),
+                        border = if (selected) BorderStroke(2.dp, coral) else null,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(option.label, fontFamily = loadFont(context, option.file), fontSize = 20.sp, color = ink)
+                                Text(
+                                    "Café à Noël · 0123456789",
+                                    fontFamily = loadFont(context, option.file),
+                                    fontSize = 15.sp,
+                                    color = ink.copy(alpha = 0.6f)
+                                )
+                            }
+                            if (selected) Text("✓", color = coral, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+                }
+                Text(
+                    "Your choices are saved on this phone only. Your friend sees your collection in their own style.",
+                    color = ink.copy(alpha = 0.6f),
+                    fontSize = 13.sp
+                )
+            }
+        }
+
         // Background sync at home.
         AutoSyncSetting()
 
         // Backup: save everything to one file, or restore it.
         BackupSetting(onDataChanged)
+    }
+}
 
-        // Which tapes and stickers appear automatically on each type.
-        DecorationsByTypeSetting()
+// ------------------------------------------------------------------ "Import" background
 
-        // Backgrounds: small previews, tap to choose.
-        Text("Background", fontFamily = hand, fontSize = 20.sp, color = ink)
-        // Rows of four.
-        BACKGROUNDS.chunked(4).forEach { row ->
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            row.forEach { option ->
-                val selected = AppSettings.background == option.key
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Surface(
-                        onClick = { AppSettings.chooseBackground(option.key) },
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(if (selected) 3.dp else 1.dp, if (selected) coral else Color.White),
-                        shadowElevation = if (selected) 4.dp else 1.dp,
-                        modifier = Modifier.fillMaxWidth().aspectRatio(0.45f)
-                    ) {
-                        BackgroundPreview(option.res, option.label)
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        option.label,
-                        fontFamily = hand,
-                        fontSize = 14.sp,
-                        color = if (selected) coral else ink,
-                        maxLines = 1
-                    )
-                }
-            }
-            // A short last row keeps the same tile size (empty cells fill the gap).
-            repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
-        }
-        }
-
-        // Fonts: each name written in its own font.
-        Text("Font", fontFamily = hand, fontSize = 20.sp, color = ink)
-        fonts.forEach { option ->
-            val selected = AppSettings.font == option.file
-            Surface(
-                onClick = { AppSettings.chooseFont(option.file) },
-                shape = RoundedCornerShape(16.dp),
-                color = if (selected) Color.White else PaperCream.copy(alpha = 0.85f),
-                border = if (selected) BorderStroke(2.dp, coral) else null,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(option.label, fontFamily = loadFont(context, option.file), fontSize = 20.sp, color = ink)
-                        Text(
-                            "Café à Noël · 0123456789",
-                            fontFamily = loadFont(context, option.file),
-                            fontSize = 15.sp,
-                            color = ink.copy(alpha = 0.6f)
-                        )
-                    }
-                    if (selected) Text("✓", color = coral, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                }
+/**
+ * The "Import" tile: empty (+) until one is picked from the gallery, then its
+ * preview. Tapping it selects it; tapping it again while selected picks another.
+ */
+@Composable
+private fun CustomBackgroundTile(modifier: Modifier) {
+    val hand = handFont()
+    val pick = rememberCustomBackgroundPicker()
+    val selected = AppSettings.background == CUSTOM_BACKGROUND
+    val path = AppSettings.customBackground
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Surface(
+            // First tap (or no background yet): pick one; tapping it again once chosen changes it.
+            onClick = { if (path.isBlank() || selected) pick() else AppSettings.chooseBackground(CUSTOM_BACKGROUND) },
+            shape = RoundedCornerShape(12.dp),
+            color = PaperCream,
+            border = BorderStroke(if (selected) 3.dp else 1.dp, if (selected) coral else Color.White),
+            shadowElevation = if (selected) 4.dp else 1.dp,
+            modifier = Modifier.fillMaxWidth().aspectRatio(0.45f)
+        ) {
+            if (path.isNotBlank()) {
+                PhotoSquare(path, Modifier.fillMaxSize())
+            } else {
+                Box(contentAlignment = Alignment.Center) { Text("+", fontSize = 28.sp, color = ink.copy(alpha = 0.5f)) }
             }
         }
-        Text(
-            "Your choices are saved on this phone only. Your friend sees your collection in their own style.",
-            color = ink.copy(alpha = 0.6f),
-            fontSize = 13.sp
+        Spacer(Modifier.height(4.dp))
+        Text("Import", fontFamily = hand, fontSize = 13.sp, color = if (selected) coral else ink, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 14.sp)
+    }
+}
+
+/** Opens the photo picker; the chosen photo becomes the background, with a suggested accent. */
+@Composable
+private fun rememberCustomBackgroundPicker(): () -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch {
+            val path = savePhotoShrunk(context, uri, folder = "background") ?: return@launch
+            val accent = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { suggestAccent(path) }
+            AppSettings.chooseCustomBackground(path, accent)
+        }
+    }
+    return { launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+}
+
+/** Under the grid when "Your background" is on: "Choose your theme" (the suggested color first). */
+@Composable
+private fun CustomAccentRow() {
+    val swatches = (listOf(AppSettings.customSuggested) + BACKGROUNDS.map { it.accent.toArgb() }).distinct()
+    Text("Choose your theme", fontSize = 13.sp, color = ink.copy(alpha = 0.7f))
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        swatches.forEachIndexed { i, argb ->
+            val on = AppSettings.customAccent == argb
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(Color(argb))
+                    .border(if (on) 3.dp else 1.dp, if (on) ink else Color.White, CircleShape)
+                    .clickable(onClickLabel = if (i == 0) "Suggested color" else "Color") { AppSettings.chooseCustomAccent(argb) }
+            )
+        }
+    }
+    Text("The first one comes from your background. Tap your background again to change it.", fontSize = 12.sp, color = ink.copy(alpha = 0.55f))
+}
+
+/** The "Your photo" background, ready to draw (null when another background is chosen). */
+@Composable
+internal fun customBackgroundBitmap(): androidx.compose.ui.graphics.ImageBitmap? {
+    val path = if (AppSettings.background == CUSTOM_BACKGROUND) AppSettings.customBackground else ""
+    val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(initialValue = null, path) {
+        value = if (path.isBlank()) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { android.graphics.BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull()
+        }
+    }
+    return bitmap
+}
+
+/**
+ * A color from the photo for icons and buttons: its most colorful tone, deepened until it
+ * stays readable on cream paper (contrast of at least 3:1).
+ */
+internal fun suggestAccent(path: String): Int {
+    val fallback = CoralBase.toArgb()
+    val decoded = runCatching {
+        android.graphics.BitmapFactory.decodeFile(path, android.graphics.BitmapFactory.Options().apply { inSampleSize = 16 })
+    }.getOrNull() ?: return fallback
+    val small = android.graphics.Bitmap.createScaledBitmap(decoded, 32, 32, true)
+    val hsv = FloatArray(3)
+    var best: FloatArray? = null
+    var bestScore = -1f
+    for (y in 0 until small.height) for (x in 0 until small.width) {
+        android.graphics.Color.colorToHSV(small.getPixel(x, y), hsv)
+        val score = hsv[1] * (1f - kotlin.math.abs(hsv[2] - 0.6f))
+        if (score > bestScore) { bestScore = score; best = hsv.copyOf() }
+    }
+    val pickHsv = best ?: return fallback
+    if (pickHsv[1] < 0.12f) return android.graphics.Color.parseColor("#6B5E55") // a grey photo: warm grey ink
+    pickHsv[1] = pickHsv[1].coerceIn(0.35f, 0.75f)
+    pickHsv[2] = pickHsv[2].coerceAtMost(0.75f)
+    var color = android.graphics.Color.HSVToColor(pickHsv)
+    while (luminance(color) > 0.30 && pickHsv[2] > 0.2f) {
+        pickHsv[2] -= 0.04f
+        color = android.graphics.Color.HSVToColor(pickHsv)
+    }
+    return color
+}
+
+private fun luminance(argb: Int): Double {
+    fun ch(v: Int): Double { val c = v / 255.0; return if (c <= 0.03928) c / 12.92 else Math.pow((c + 0.055) / 1.055, 2.4) }
+    return 0.2126 * ch((argb shr 16) and 0xFF) + 0.7152 * ch((argb shr 8) and 0xFF) + 0.0722 * ch(argb and 0xFF)
+}
+
+/**
+ * A Notion-style fold: an arrow on the left (› closed, turned down when open) and the
+ * title; tapping anywhere on the line opens or closes it.
+ */
+@Composable
+private fun FoldHeader(title: String, open: Boolean, big: Boolean = false, onToggle: () -> Unit) {
+    val hand = handFont()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClickLabel = if (open) "Fold $title" else "Open $title", onClick = onToggle)
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        androidx.compose.material3.Icon(
+            androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = ink.copy(alpha = 0.6f),
+            modifier = Modifier.size(24.dp).graphicsLayer { rotationZ = if (open) 90f else 0f }
         )
+        Spacer(Modifier.width(6.dp))
+        Text(title, fontFamily = hand, fontSize = if (big) 22.sp else 19.sp, fontWeight = if (big) FontWeight.Bold else FontWeight.Normal, color = ink)
     }
 }

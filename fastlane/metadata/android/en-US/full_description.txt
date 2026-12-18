@@ -12,7 +12,8 @@ There's no account, no server and no ads: your phones talk to each other directl
 <li>Choose the tape and sticker of each item, or which ones appear automatically on each type</li>
 <li>Save from any app: share a map place, a web page, a photo or some text to KifKif</li>
 <li>Open places in your maps app, share items, change an item's type</li>
-<li>Hand-drawn backgrounds and fonts, your name, and a polaroid of the two of you</li>
+<li>Hand-drawn backgrounds or your own photo, fonts, your name, and a polaroid of the two of you</li>
+<li>Reminders for your events, if you want them</li>
 <li>Backup and restore your whole scrapbook in one file</li>
 </ul>
 

@@ -96,7 +96,9 @@ data class Entry(
     /** The folder this item is in, by name ("" = none). See [Folders]. */
     val folder: String = "",
     /** The sub-folder inside [folder] ("" = loose in the folder). One level only. */
-    val subfolder: String = ""
+    val subfolder: String = "",
+    /** Events only: remind me this many minutes before ([Reminders.NONE] = no reminder). Never synced. */
+    val reminder: Int = Reminders.NONE
 )
 
 /** How an item is saved on the phone (also used for the friend's copy). */
@@ -109,6 +111,7 @@ internal fun Entry.toJson(): JSONObject = JSONObject().apply {
     put("pos", pos)
     if (folder.isNotEmpty()) put("folder", folder)
     if (folder.isNotEmpty() && subfolder.isNotEmpty()) put("subfolder", subfolder)
+    if (reminder >= 0) put("reminder", reminder)
 }
 
 /**
@@ -134,7 +137,8 @@ internal fun entryFromJson(o: JSONObject): Entry {
         sticker = o.optString("sticker"),
         pos = o.optLong("pos", 0L).takeIf { it > 0L } ?: o.optLong("created"),
         folder = Folders.cleanName(o.optString("folder")),
-        subfolder = Folders.cleanSub(o.optString("folder"), o.optString("subfolder"))
+        subfolder = Folders.cleanSub(o.optString("folder"), o.optString("subfolder")),
+        reminder = o.optInt("reminder", Reminders.NONE).takeIf { Reminders.isValid(it) } ?: Reminders.NONE
     )
 }
 
@@ -263,6 +267,16 @@ fun KifKifApp(
     var editUri by remember { mutableStateOf("") }
     var editEventDate by remember { mutableStateOf("") }
     var editEventTime by remember { mutableStateOf("") }
+    // Event reminders (own events only): none unless chosen.
+    var addReminder by remember { mutableStateOf(Reminders.NONE) }
+    var editReminder by remember { mutableStateOf(Reminders.NONE) }
+    // Android 13+: reminders need the notification permission, asked when one is first chosen.
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val needNotifications = {
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+    }
     var editPhotoError by remember { mutableStateOf("") }
     // Folders: the open one (null = everything), and the folder chosen in the add / edit window.
     var mineFolder by remember { mutableStateOf<String?>(null) }
@@ -384,6 +398,7 @@ fun KifKifApp(
         detail = draft.detail
         eventDate = LocalDate.now().toString()
         eventTime = ""
+        addReminder = Reminders.NONE
         photoError = ""
         addPhotos = emptyList()
         shareHint = draft.hint
@@ -406,6 +421,9 @@ fun KifKifApp(
 
     // Tidy up photo files no item uses anymore (removed, replaced, deleted items).
     LaunchedEffect(Unit) { cleanUnusedPhotos(context, entries) }
+    // Re-arm event reminders (some phones drop alarms when an app is swiped away), and show any
+    // that were due meanwhile for events still to come.
+    LaunchedEffect(Unit) { Reminders.sync(context, entries, catchUp = true) }
 
     val hand = handFont()
     // Shown once per session if saved items couldn't be fully read (see StorageHealth).
@@ -421,9 +439,14 @@ fun KifKifApp(
         // The chosen font applies to every screen, dialog and button.
         typography = remember(hand) { kifkifTypography(hand) }
     ) {
+        val customBg = customBackgroundBitmap()
         Scaffold(
-            // The selected background is drawn behind every tab.
-            modifier = Modifier.fillMaxSize().paint(painterResource(AppSettings.backgroundRes), contentScale = ContentScale.Crop),
+            // The selected background is drawn behind every tab ("Your photo": under a light paper veil,
+            // so the cards stay easy to read).
+            modifier = Modifier.fillMaxSize().then(
+                customBg?.let { Modifier.paint(androidx.compose.ui.graphics.painter.BitmapPainter(it), contentScale = ContentScale.Crop).background(Color(0x59FBF6EC)) }
+                    ?: Modifier.paint(painterResource(AppSettings.backgroundRes), contentScale = ContentScale.Crop)
+            ),
             containerColor = Color.Transparent,
             topBar = {
                 CenterAlignedTopAppBar(
@@ -480,6 +503,7 @@ fun KifKifApp(
                         eventDate = if (kind == "Event" && mineShelf == Shelf.Events) calendarSelectedDate.toString()
                         else LocalDate.now().toString()
                         eventTime = ""
+                        addReminder = Reminders.NONE
                         showAdd = true
                         if (kind == "Photo") pickPhotos() // straight to choosing photos
                     }
@@ -697,6 +721,7 @@ fun KifKifApp(
                                 label = { Text("Time (optional, e.g. 18:30)") },
                                 singleLine = true
                             )
+                            ReminderPicker(addReminder) { addReminder = it; if (it >= 0) needNotifications() }
                             Text("You can find this event later in the calendar.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
                         }
                         OutlinedTextField(value = detail, onValueChange = { detail = it }, label = { Text("A little note (optional)") }, minLines = 2)
@@ -737,6 +762,7 @@ fun KifKifApp(
                                 photos = addPhotos,
                                 eventDate = if (addKind == "Event") eventDate.trim() else "",
                                 eventTime = if (addKind == "Event") eventTime.trim() else "",
+                                reminder = if (addKind == "Event") addReminder else Reminders.NONE,
                                 tape = addTape,
                                 sticker = addSticker,
                                 folder = addFolder,
@@ -843,6 +869,9 @@ fun KifKifApp(
                         PhotoGallery(entry.photos)
                         if (entry.kind != "Photo" && entry.uri.isNotBlank()) LinkPill(entry.uri)
                         FolderLine(entry, styled = true)
+                        if (entry.kind == "Event" && entry.reminder >= 0) {
+                            Text("Reminder: ${Reminders.describe(entry)}", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                        }
                         Text("Saved on this device", color = Color.Gray, style = MaterialTheme.typography.labelSmall)
                     }
                 },
@@ -857,6 +886,7 @@ fun KifKifApp(
                             editSticker = entry.sticker
                             editEventDate = entry.eventDate
                             editEventTime = entry.eventTime
+                            editReminder = entry.reminder
                             editPhotoError = ""
                             editKind = entry.kind
                             editFolder = entry.folder
@@ -922,6 +952,7 @@ fun KifKifApp(
                                 label = { Text("Time (optional)") },
                                 singleLine = true
                             )
+                            ReminderPicker(editReminder) { editReminder = it; if (it >= 0) needNotifications() }
                         }
                         OutlinedTextField(
                             value = editDetail,
@@ -946,6 +977,7 @@ fun KifKifApp(
                                 photos = editPhotos,
                                 eventDate = if (editKind == "Event") editEventDate.trim().ifBlank { LocalDate.now().toString() } else entry.eventDate,
                                 eventTime = if (editKind == "Event") editEventTime.trim() else entry.eventTime,
+                                reminder = if (editKind == "Event") editReminder else Reminders.NONE,
                                 tape = editTape,
                                 sticker = editSticker,
                                 folder = editFolder,
@@ -1453,6 +1485,8 @@ internal fun saveEntries(context: Context, entries: List<Entry>) {
         .edit().putString("entries", array.toString()).apply()
     // If the friend is on the same Wi-Fi, push the change after a short delay.
     io.github.kifkif_scrapbook.sync.LanSync.get(context).syncSoon()
+    // Event reminders follow the items (added, changed, deleted).
+    Reminders.sync(context, entries)
 }
 
 

@@ -13,13 +13,18 @@
            ("connected device" = the paired phone on the local network).
          CHANGE_WIFI_MULTICAST_STATE: local network discovery; also what Android requires
            for this kind of service.
-         POST_NOTIFICATIONS: "new items" notifications (requested at runtime on Android 13+).
+         POST_NOTIFICATIONS: "new items" notifications and event reminders (requested at runtime on Android 13+).
          RECEIVE_BOOT_COMPLETED: restart background sync after the phone restarts. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- Event reminders on time: exact alarms. Granted by default up to Android 13; on newer
+         phones Android may turn it off, and reminders then use battery-friendly timing (a few
+         minutes late). Only alarms the user asked for on their own events are ever set. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
     <!-- The camera permission is declared by the QR scanner library and requested
          at runtime when scanning a pairing code. No location, nearby-devices or
@@ -95,6 +100,17 @@
         <!-- Restarts background sync after a phone restart or a KifKif update. -->
         <receiver
             android:name=".sync.SyncBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Event reminders chosen by the user on their own events (inexact alarms, no extra
+             permission); set again after a restart or an update. -->
+        <receiver
+            android:name=".ReminderReceiver"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

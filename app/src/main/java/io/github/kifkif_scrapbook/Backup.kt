@@ -186,7 +186,8 @@ object Backup {
                     sticker = e.optString("sticker").takeIf { DECO_NAME.matches(it) }.orEmpty(),
                     pos = e.optLong("pos", 0L).takeIf { it > 0L } ?: e.optLong("created"),
                     folder = Folders.cleanName(e.optString("folder")),
-                    subfolder = Folders.cleanSub(e.optString("folder"), e.optString("subfolder"))
+                    subfolder = Folders.cleanSub(e.optString("folder"), e.optString("subfolder")),
+                    reminder = e.optInt("reminder", Reminders.NONE).takeIf { Reminders.isValid(it) } ?: Reminders.NONE
                 )
             }.distinctBy { it.id }
 
@@ -251,7 +252,7 @@ object Backup {
         val s = contents.settings ?: return
         s.optString("name").let { AppSettings.chooseName(it) }
         s.optString("background").takeIf { key -> BACKGROUNDS.any { it.key == key } }?.let { AppSettings.chooseBackground(it) }
-        s.optString("font").takeIf { file -> AppSettings.availableFonts(context).any { it.file == file } }
+        AppSettings.renamedFont(s.optString("font")).takeIf { file -> AppSettings.availableFonts(context).any { it.file == file } }
             ?.let { AppSettings.chooseFont(it) }
         AppSettings.choosePolaroidCaption(s.optString("polaroidCaption"))
         s.optJSONArray("folders")?.let { a ->

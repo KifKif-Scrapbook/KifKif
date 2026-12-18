@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/KifKif-Scrapbook/KifKif/releases/latest/download/KifKif.apk">
-    <img src="https://img.shields.io/badge/Download%20KifKif-for%20Android-C56565?style=for-the-badge&logo=android&logoColor=white" alt="Download KifKif for Android">
+    <img src="docs/download_kifkif.png" alt="Download KifKif for Android">
   </a>
 </p>
 
@@ -40,9 +40,10 @@ Every tape, sticker, icon and background in the app is hand-drawn by me. The dev
 
 - **A scrapbook wall:** places, links, photos, notes and events as paper cards with washi tape and stickers, each with up to three photos (limited number of photos on purpose, choose the special ones!). Got a whole camera roll from a trip? Pick up to 20 photos at once and each becomes its own polaroid.
 - **Decorate it your way:** pick the tape and sticker of each item, or let the app choose for you, from the tapes and stickers you allow for each type.
-- **Arrange your wall:** long-press a card and move it to change its place; your friend sees your arrangement too.
-- **Folders:** group items by trip, project or anything you like (e.g. "Porto"), as binder tabs above your wall. Give each folder a washi tape and a color, choose which folders appear as tabs and in what order, and fold the tabs away when you don't need them. Inside a folder, keep sub-folders (e.g. "Restaurants" or "Sky" in Porto), shown as little stacks of polaroids (pick each stack's cover, or "Show all" to see everything in the folder at once). Your friend sees your folders too.
+- **Arrange your wall:** long-press a card and move it to change its place.
+- **Folders:** group items by trip, project or anything you like (e.g. "Porto","Food"), as binder tabs above your wall. Give each folder a washi tape and a color, choose your tabs and fold them when you don't need them. Inside a folder, keep sub-folders shown as little stacks of polaroids.
 - **Easy to browse:** filter by type, fold sections in the "All" view (it opens neatly folded), and see your events on a calendar, with a list of the month's events.
+- **Event reminders:** ask for a reminder on your own events, 15 min, 30 min, 1 hour or 1 day before.
 - **Handy details:** see which folder an item belongs to, open places in your maps app, share any item with friends who don't have KifKif, change an item's type (a photo can become a place).
 - **Pair once, face to face:** one phone shows a QR code, the other scans it.
 - **Sync on your Wi-Fi:** when both phones are on the same network, your collections update, end-to-end encrypted. Your friend's scrapbook appears read-only in its own tab, with a little dot on anything new.
@@ -50,7 +51,7 @@ Every tape, sticker, icon and background in the app is hand-drawn by me. The dev
 - **Automatic sync at home (optional):** collections stay up to date in the background, with a discreet notification when your friend adds something.
 - **Save from any app:** share a Google Maps place, a web page, a photo or some text to KifKif; it recognises the type and fills in the details for you, or adds it to an item you already have (a book title to your "Books to read" note, a website to a place).
 - **Backup:** save your whole scrapbook (items, photos, folders and your look) in one file, and restore it later or on a new phone.
-- **Make it yours:** choose among hand-drawn backgrounds and fonts, set your name, and put your own photo and caption on your pairing polaroid.
+- **Make it yours:** choose among hand-drawn backgrounds or use your own photo (KifKif picks a matching color), choose a font, set your name, and put your own photo and caption on your pairing polaroid.
 - **On your own too:** without pairing, KifKif is simply a personal scrapbook.
 ## Privacy 🛰
 
@@ -74,7 +75,7 @@ KifKif hasn't been independently audited. If you find a security issue, please r
 | Internet, network state | Required by Android for any connection, including between two phones on the same Wi-Fi |
 | Wi-Fi multicast | Finding the paired phone on the local network |
 | Foreground service, start at boot | Optional automatic sync at home |
-| Notifications | Optional "new items" notifications |
+| Notifications | Optional "new items" notifications and event reminders |
 
 No location, contacts, Bluetooth or storage permissions.
 
@@ -104,9 +105,9 @@ Built with Kotlin and Jetpack Compose. Dependencies: AndroidX, ZXing (QR codes) 
 ## Roadmap
 
 - Pair from afar, without meeting in person or showing QR codes via a video call.
-- Event reminders, with the option to remind your friend too
+- Event reminders for your friend too
 - Voice notes
-- Use your own photo as a background
+- Your own avatar, even before pairing
 - Faster sync for large collections
 - Groups of friends
 - Bluetooth sync for when you're together without shared Wi-Fi
@@ -119,7 +120,7 @@ Ideas and feedback are welcome: feel free to open an issue.
 - The chunked AES-GCM encryption follows the approach used by [Since Us](https://github.com/DerDieDasLian/sinceus); KifKif's implementation is its own.
 - Arranging cards: [Reorderable](https://github.com/Calvin-LL/Reorderable) by Calvin Liang (Apache 2.0).
 - QR codes: [ZXing](https://github.com/zxing/zxing) and [ZXing Android Embedded](https://github.com/journeyapps/zxing-android-embedded) (Apache 2.0).
-- Fonts: Abel, Patrick Hand, Goudy Bookletter 1911 and Sniglet (SIL Open Font License), Satisfy (Apache 2.0). Their licences are included in `app/src/main/assets/fonts/`.
+- Fonts: Abel, Cormorant, Goudy Bookletter 1911, Oregano and Sniglet (SIL Open Font License), Satisfy (Apache 2.0). Their licences are included in `app/src/main/assets/fonts/`.
 - Illustrations: hand-drawn by the author (see License below).
 - Notification icon: heart from [Material Icons](https://github.com/google/material-design-icons) (Apache 2.0).
 

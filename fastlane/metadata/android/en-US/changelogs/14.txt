@@ -1,0 +1,7 @@
+• Your own photo as a background, with a matching theme color
+• Optional event reminders: 15 min, 30 min, 1 hour or 1 day before
+• New fonts: Cormorant and Oregano
+• Inside folders, every section opens by default
+• Settings: look options grouped in "Decorate your scrapbook"
+• Folder labels on every type filter of the All tab
+• Cards no longer swap columns when you scroll back up
