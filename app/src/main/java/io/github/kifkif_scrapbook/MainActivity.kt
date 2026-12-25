@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -98,7 +99,9 @@ data class Entry(
     /** The sub-folder inside [folder] ("" = loose in the folder). One level only. */
     val subfolder: String = "",
     /** Events only: remind me this many minutes before ([Reminders.NONE] = no reminder). Never synced. */
-    val reminder: Int = Reminders.NONE
+    val reminder: Int = Reminders.NONE,
+    /** Links only: links after the first ([uri]), up to [MAX_LINKS] in all. See [allLinks]. */
+    val extraLinks: List<String> = emptyList()
 )
 
 /** How an item is saved on the phone (also used for the friend's copy). */
@@ -112,6 +115,7 @@ internal fun Entry.toJson(): JSONObject = JSONObject().apply {
     if (folder.isNotEmpty()) put("folder", folder)
     if (folder.isNotEmpty() && subfolder.isNotEmpty()) put("subfolder", subfolder)
     if (reminder >= 0) put("reminder", reminder)
+    if (extraLinks.isNotEmpty()) put("links", org.json.JSONArray(extraLinks))
 }
 
 /**
@@ -138,7 +142,8 @@ internal fun entryFromJson(o: JSONObject): Entry {
         pos = o.optLong("pos", 0L).takeIf { it > 0L } ?: o.optLong("created"),
         folder = Folders.cleanName(o.optString("folder")),
         subfolder = Folders.cleanSub(o.optString("folder"), o.optString("subfolder")),
-        reminder = o.optInt("reminder", Reminders.NONE).takeIf { Reminders.isValid(it) } ?: Reminders.NONE
+        reminder = o.optInt("reminder", Reminders.NONE).takeIf { Reminders.isValid(it) } ?: Reminders.NONE,
+        extraLinks = readExtraLinks(o)
     )
 }
 
@@ -231,6 +236,8 @@ fun KifKifApp(
     var title by remember { mutableStateOf("") }
     var detail by remember { mutableStateOf("") }
     var link by remember { mutableStateOf("") }
+    // Link items: the links after the first one (the first is [link]).
+    var addMoreLinks by remember { mutableStateOf(listOf<String>()) }
     /** Photos of the item being added (paths in files/photos/). */
     var addPhotos by remember { mutableStateOf(listOf<String>()) }
     var editPhotos by remember { mutableStateOf(listOf<String>()) }
@@ -261,10 +268,17 @@ fun KifKifApp(
     // Back leaves selection mode; so does switching tab or opening Settings.
     androidx.activity.compose.BackHandler(enabled = selecting) { selectedIds = emptySet() }
     LaunchedEffect(tab, showSettings) { selectedIds = emptySet() }
+    // Search (Mine and the friend's tab): the top bar becomes a search field. Back, the ×,
+    // switching tab or opening Settings closes it. Selection's back comes first (declared later).
+    var searching by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    androidx.activity.compose.BackHandler(enabled = searching && !selecting) { searching = false; searchQuery = "" }
+    LaunchedEffect(tab, showSettings) { searching = false; searchQuery = "" }
     var editingEntry by remember { mutableStateOf<Entry?>(null) }
     var editTitle by remember { mutableStateOf("") }
     var editDetail by remember { mutableStateOf("") }
     var editUri by remember { mutableStateOf("") }
+    var editMoreLinks by remember { mutableStateOf(listOf<String>()) }
     var editEventDate by remember { mutableStateOf("") }
     var editEventTime by remember { mutableStateOf("") }
     // Event reminders (own events only): none unless chosen.
@@ -359,10 +373,31 @@ fun KifKifApp(
         if (!io.github.kifkif_scrapbook.sync.PairingState.isPaired && tab == 1) tab = 0
     }
 
-    // A sync file from the friend (sync from afar): open it, then show their collection.
+    // A file opened with KifKif: an invite / reply (pairing from afar), or a sync file from the
+    // friend (sync from afar), which is opened and then shows their collection.
     var syncFileMessage by remember { mutableStateOf<String?>(null) }
+    var pairMessage by remember { mutableStateOf<io.github.kifkif_scrapbook.sync.RemotePairing.Message?>(null) }
+    var replyToSend by remember { mutableStateOf<java.io.File?>(null) }
+    val pairScope = rememberCoroutineScope()
     LaunchedEffect(syncFile) {
         val uri = syncFile ?: return@LaunchedEffect
+        val head = withContext(Dispatchers.IO) {
+            runCatching { context.contentResolver.openInputStream(uri)?.use { s -> ByteArray(32).let { b -> b.copyOf(maxOf(0, s.read(b))) } } }.getOrNull()
+        } ?: ByteArray(0)
+        if (io.github.kifkif_scrapbook.sync.RemotePairing.looksLikeInvite(head)) {
+            val read = runCatching { io.github.kifkif_scrapbook.sync.RemotePairing.read(context, uri) }
+            onSyncFileHandled()
+            read.onSuccess { m ->
+                // A reply must answer this phone's invite: checked before asking anything.
+                val problem = if (m.kind == io.github.kifkif_scrapbook.sync.RemotePairing.Kind.REPLY)
+                    runCatching { io.github.kifkif_scrapbook.sync.RemotePairing.checkReply(context, m) }.exceptionOrNull()
+                else if (io.github.kifkif_scrapbook.sync.PairingState.isPaired) io.github.kifkif_scrapbook.sync.RemotePairing.AlreadyPaired()
+                else null
+                if (problem != null) syncFileMessage = io.github.kifkif_scrapbook.sync.RemotePairing.message(problem)
+                else { pairMessage = m; tab = 2; showSettings = false }
+            }.onFailure { syncFileMessage = io.github.kifkif_scrapbook.sync.RemotePairing.message(it) }
+            return@LaunchedEffect
+        }
         val result = runCatching { io.github.kifkif_scrapbook.sync.SyncFile.open(context, uri) }
         onSyncFileHandled()
         result
@@ -395,6 +430,7 @@ fun KifKifApp(
         addKind = draft.kind
         title = draft.title
         link = draft.link
+        addMoreLinks = emptyList()
         detail = draft.detail
         eventDate = LocalDate.now().toString()
         eventTime = ""
@@ -453,6 +489,8 @@ fun KifKifApp(
                     title = {
                         if (selecting) {
                             Text("${selectedIds.size} selected", fontFamily = hand, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = ink)
+                        } else if (searching) {
+                            SearchField(searchQuery, { searchQuery = it }, hand)
                         } else {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("kifkif", fontFamily = hand, fontSize = 30.sp, fontWeight = FontWeight.Bold, color = ink)
@@ -465,6 +503,10 @@ fun KifKifApp(
                             IconButton(onClick = { selectedIds = emptySet() }) {
                                 Icon(Icons.Default.Close, contentDescription = "Stop selecting", tint = ink.copy(alpha = 0.75f))
                             }
+                        } else if (searching) {
+                            IconButton(onClick = { searching = false; searchQuery = "" }) {
+                                Icon(Icons.Default.Close, contentDescription = "Close search", tint = ink.copy(alpha = 0.75f))
+                            }
                         } else {
                             IconButton(onClick = { showSettings = !showSettings }) {
                                 Icon(Icons.Outlined.Settings, contentDescription = "Settings", tint = ink.copy(alpha = 0.75f))
@@ -475,15 +517,20 @@ fun KifKifApp(
                         if (selecting) {
                             // "Select all": everything in the current filter.
                             TextButton(onClick = {
-                                selectedIds = entries
+                                selectedIds = (if (searching && searchQuery.isNotBlank()) ItemSearch.filter(entries, searchQuery)
+                                else entries
                                     .filter { mineFolder == null || it.folder == mineFolder }
                                     .filter { mineFolder == null || it.subfolder == mineSub.orEmpty() }
-                                    .filter { mineShelf.kind == null || it.kind == mineShelf.kind }
+                                    .filter { mineShelf.kind == null || it.kind == mineShelf.kind })
                                     .map { it.id }.toSet()
                             }) { Text("Select all") }
                             MoveToFolderButton { showMoveToFolder = true }
                             IconButton(onClick = { askDeleteSelected = true }) {
                                 Icon(Icons.Outlined.Delete, contentDescription = "Delete selected", tint = coral)
+                            }
+                        } else if (!searching && !showSettings && tab <= 1) {
+                            IconButton(onClick = { searching = true }) {
+                                Icon(Icons.Outlined.Search, contentDescription = "Search", tint = ink.copy(alpha = 0.75f))
                             }
                         }
                     },
@@ -491,10 +538,10 @@ fun KifKifApp(
                 )
             },
             floatingActionButton = {
-                if (tab == 0 && !showSettings && !selecting) {
+                if (tab == 0 && !showSettings && !selecting && !searching) {
                     /** Opens the add window for [kind] with empty fields. */
                     fun startAdd(kind: String) {
-                        title = ""; detail = ""; link = ""; addPhotos = emptyList(); photoError = ""; shareHint = ""
+                        title = ""; detail = ""; link = ""; addMoreLinks = emptyList(); addPhotos = emptyList(); photoError = ""; shareHint = ""
                         sharedText = ""; addTape = ""; addSticker = ""
                         addFolder = mineFolder.orEmpty() // added inside the open folder…
                         addSub = if (mineFolder != null) mineSub.orEmpty() else "" // …and sub-folder
@@ -511,9 +558,10 @@ fun KifKifApp(
                         // Quick note: one tap to jot something down.
                         SmallFloatingActionButton(
                             onClick = { startAdd("Note") },
-                            containerColor = PaperCream,
+                            containerColor = PaperCream.copy(alpha = 0.75f),
                             contentColor = coral,
-                            shape = CircleShape
+                            shape = CircleShape,
+                            elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp)
                         ) { Icon(Icons.Outlined.EditNote, contentDescription = "Quick note") }
                         Spacer(Modifier.width(10.dp))
                         // Smart +: on a filter, adds that type directly; on All, asks.
@@ -522,8 +570,9 @@ fun KifKifApp(
                                 val kind = mineShelf.kind
                                 if (kind == null) showAddMenu = true else startAdd(kind)
                             },
-                            containerColor = coral, contentColor = Color.White,
+                            containerColor = coral.copy(alpha = 0.85f), contentColor = Color.White,
                             shape = CircleShape,
+                            elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
                             modifier = Modifier.size(54.dp)
                         ) {
                             Box {
@@ -572,8 +621,9 @@ fun KifKifApp(
                         .padding(start = 36.dp, end = 36.dp, top = 6.dp, bottom = 10.dp)
                         .fillMaxWidth(),
                     shape = RoundedCornerShape(50),
-                    color = PaperCream,
-                    shadowElevation = 4.dp
+                    // See-through paper, so the background shows a little (no shadow: it would show through).
+                    color = PaperCream.copy(alpha = 0.75f),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.5f))
                 ) {
                     Row(Modifier.padding(6.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                         // The Friend tab shows their name once it arrived (shortened to fit).
@@ -608,7 +658,8 @@ fun KifKifApp(
                                         fontFamily = hand,
                                         fontSize = 17.sp,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (isSelected) coral else ink.copy(alpha = 0.7f),
+                                        // Full-strength ink: the bar is see-through, the words must not be.
+                                        color = if (isSelected) coral else ink,
                                         maxLines = 1
                                     )
                                     // Dot: the friend's collection has unseen items.
@@ -664,9 +715,10 @@ fun KifKifApp(
                     onShowAllInFolderChange = { Folders.setShowAll(context, it) },
                     coverOf = { f, s -> Folders.coverOf(f, s) },
                     foldersFolded = Folders.folded,
-                    onFoldersFoldedChange = { Folders.setFolded(context, it) }
+                    onFoldersFoldedChange = { Folders.setFolded(context, it) },
+                    search = if (searching) searchQuery else ""
                 )
-                1 -> FriendCollection(Modifier.padding(padding))
+                1 -> FriendCollection(Modifier.padding(padding), search = if (searching) searchQuery else "")
                 else -> ConnectScreen(Modifier.padding(padding))
             }
         }
@@ -689,7 +741,7 @@ fun KifKifApp(
                         }
                         KindPicker(selectedKind = addKind, onChange = { addKind = it })
                         OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text(if (addKind == "Photo") "Caption (optional)" else "Title") }, singleLine = true)
-                        if (addKind == "Link") OutlinedTextField(value = link, onValueChange = { link = it }, label = { Text("URL") }, singleLine = true)
+                        if (addKind == "Link") LinkFields(listOf(link) + addMoreLinks) { all -> link = all.first(); addMoreLinks = all.drop(1) }
                         if (addKind == "Place") OutlinedTextField(value = link, onValueChange = { link = it }, label = { Text("Maps link or address") })
                         // Every type can have up to 3 photos.
                         PhotoPickerRow(
@@ -758,7 +810,12 @@ fun KifKifApp(
                                 kind = addKind,
                                 title = title.trim(),
                                 detail = detail.trim(),
-                                uri = if (addKind == "Photo") "" else cleanLink(link),
+                                uri = when (addKind) {
+                                    "Photo" -> ""
+                                    "Link" -> cleanLinks(listOf(link) + addMoreLinks).firstOrNull().orEmpty()
+                                    else -> cleanLink(link)
+                                },
+                                extraLinks = if (addKind == "Link") cleanLinks(listOf(link) + addMoreLinks).drop(1) else emptyList(),
                                 photos = addPhotos,
                                 eventDate = if (addKind == "Event") eventDate.trim() else "",
                                 eventTime = if (addKind == "Event") eventTime.trim() else "",
@@ -778,10 +835,53 @@ fun KifKifApp(
             )
         }
 
+        // ---------------------------------------------------------- pairing from afar
+        pairMessage?.let { m ->
+            val isInvite = m.kind == io.github.kifkif_scrapbook.sync.RemotePairing.Kind.INVITE
+            val who = m.name.ifBlank { "your friend" }
+            AlertDialog(
+                onDismissRequest = { pairMessage = null },
+                title = { Text("Pair with $who?") },
+                text = {
+                    Text(
+                        if (isInvite) "$who invited you to share your scrapbooks. You'll send back a reply to finish."
+                        else "$who answered your invite. Not who you invited? Refuse, and nothing is paired."
+                    )
+                },
+                confirmButton = {
+                    Button(onClick = {
+                        pairMessage = null
+                        pairScope.launch {
+                            runCatching {
+                                if (isInvite) replyToSend = io.github.kifkif_scrapbook.sync.RemotePairing.accept(context, m)
+                                else {
+                                    io.github.kifkif_scrapbook.sync.RemotePairing.finish(context, m)
+                                    syncFileMessage = "Paired with $who! Send your scrapbook from Connect whenever you like."
+                                }
+                                io.github.kifkif_scrapbook.sync.LanSync.get(context).refresh()
+                            }.onFailure { syncFileMessage = io.github.kifkif_scrapbook.sync.RemotePairing.message(it) }
+                        }
+                    }) { Text(if (isInvite) "Yes, pair with $who" else "Pair with $who") }
+                },
+                dismissButton = { TextButton(onClick = { pairMessage = null }) { Text(if (isInvite) "Not now" else "Refuse") } }
+            )
+        }
+        replyToSend?.let { file ->
+            AlertDialog(
+                onDismissRequest = { },
+                title = { Text("Almost there!") },
+                text = { Text("Send this reply back. As soon as your friend opens it, you're paired on both phones. Nothing secret is in it.") },
+                confirmButton = {
+                    Button(onClick = { io.github.kifkif_scrapbook.sync.RemotePairing.share(context, file) }) { Text("Send the reply") }
+                },
+                dismissButton = { TextButton(onClick = { replyToSend = null }) { Text("Done") } }
+            )
+        }
+
         syncFileMessage?.let { message ->
             AlertDialog(
                 onDismissRequest = { syncFileMessage = null },
-                title = { Text("Sync file") },
+                title = { Text("From afar") },
                 text = { Text(message) },
                 confirmButton = { TextButton(onClick = { syncFileMessage = null }) { Text("OK") } }
             )
@@ -819,8 +919,19 @@ fun KifKifApp(
                                 TextButton(
                                     onClick = {
                                         val added = sharedText.trim()
+                                        // On a Link item, web addresses in the shared text join its links
+                                        // (up to MAX_LINKS); any other words go to its note.
+                                        val urls = if (note.kind == "Link") extractUrls(added) else emptyList()
+                                        val rest = if (urls.isEmpty()) added else urls.fold(added) { t, u -> t.replace(u, "") }.trim()
+                                        val links = if (urls.isEmpty()) note.allLinks else cleanLinks(note.allLinks + urls)
                                         val updated = note.copy(
-                                            detail = if (note.detail.isBlank()) added else note.detail.trimEnd() + "\n" + added
+                                            uri = if (note.kind == "Link") links.firstOrNull().orEmpty() else note.uri,
+                                            extraLinks = if (note.kind == "Link") links.drop(1) else note.extraLinks,
+                                            detail = when {
+                                                rest.isBlank() -> note.detail
+                                                note.detail.isBlank() -> rest
+                                                else -> note.detail.trimEnd() + "\n" + rest
+                                            }
                                         )
                                         entries = entries.map { if (it.id == note.id) updated else it }
                                         saveEntries(context, entries)
@@ -867,7 +978,7 @@ fun KifKifApp(
                         }
                         if (entry.detail.isNotBlank()) Text(entry.detail)
                         PhotoGallery(entry.photos)
-                        if (entry.kind != "Photo" && entry.uri.isNotBlank()) LinkPill(entry.uri)
+                        if (entry.kind != "Photo") entry.allLinks.forEach { LinkPill(it) }
                         FolderLine(entry, styled = true)
                         if (entry.kind == "Event" && entry.reminder >= 0) {
                             Text("Reminder: ${Reminders.describe(entry)}", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
@@ -881,6 +992,7 @@ fun KifKifApp(
                             editTitle = entry.title
                             editDetail = entry.detail
                             editUri = entry.uri
+                            editMoreLinks = entry.extraLinks
                             editPhotos = entry.photos
                             editTape = entry.tape
                             editSticker = entry.sticker
@@ -920,11 +1032,13 @@ fun KifKifApp(
                             label = { Text(if (editKind == "Photo") "Caption (optional)" else "Title") },
                             singleLine = true
                         )
-                        if (editKind == "Link" || editKind == "Place") {
+                        if (editKind == "Link") {
+                            LinkFields(listOf(editUri) + editMoreLinks) { all -> editUri = all.first(); editMoreLinks = all.drop(1) }
+                        } else if (editKind == "Place") {
                             OutlinedTextField(
                                 value = editUri,
                                 onValueChange = { editUri = it },
-                                label = { Text(if (editKind == "Link") "URL" else "Maps link or address") }
+                                label = { Text("Maps link or address") }
                             )
                         }
                         PhotoPickerRow(
@@ -973,7 +1087,8 @@ fun KifKifApp(
                                 title = editTitle.trim(),
                                 detail = editDetail.trim(),
                                 kind = editKind,
-                                uri = cleanLink(editUri),
+                                uri = if (editKind == "Link") cleanLinks(listOf(editUri) + editMoreLinks).firstOrNull().orEmpty() else cleanLink(editUri),
+                                extraLinks = if (editKind == "Link") cleanLinks(listOf(editUri) + editMoreLinks).drop(1) else emptyList(),
                                 photos = editPhotos,
                                 eventDate = if (editKind == "Event") editEventDate.trim().ifBlank { LocalDate.now().toString() } else entry.eventDate,
                                 eventTime = if (editKind == "Event") editEventTime.trim() else entry.eventTime,
@@ -1341,7 +1456,7 @@ private fun FriendEntryDialog(entry: Entry, friendName: String, onClose: () -> U
                 if (entry.detail.isNotBlank()) Text(entry.detail)
                 PhotoGallery(entry.photos)
                 // Links come from the other phone: the pill only opens normal web addresses.
-                if (entry.kind != "Photo" && entry.uri.isNotBlank()) LinkPill(entry.uri)
+                if (entry.kind != "Photo") entry.allLinks.forEach { LinkPill(it) }
                 FolderLine(entry, styled = false)
                 Text(if (friendName.isNotBlank()) "From $friendName" else "From your friend", color = Color.Gray, style = MaterialTheme.typography.labelSmall)
             }
@@ -1359,7 +1474,7 @@ private fun FriendEntryDialog(entry: Entry, friendName: String, onClose: () -> U
 }
 
 @Composable
-private fun FriendCollection(modifier: Modifier = Modifier) {
+private fun FriendCollection(modifier: Modifier = Modifier, search: String = "") {
     val context = LocalContext.current
     val copy by io.github.kifkif_scrapbook.sync.FriendStore.get(context).data.collectAsState()
     val friend = copy
@@ -1417,7 +1532,8 @@ private fun FriendCollection(modifier: Modifier = Modifier) {
         subfolder = sub,
         onSubfolderChange = { sub = it },
         showAllInFolder = showAll,
-        onShowAllInFolderChange = { showAll = it }
+        onShowAllInFolderChange = { showAll = it },
+        search = search
     )
     selected?.let { entry -> FriendEntryDialog(entry, friendName = name, onClose = { selected = null }) }
 }

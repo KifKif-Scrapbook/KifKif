@@ -74,12 +74,31 @@ import androidx.compose.ui.res.painterResource
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Soft paper tints a folder tab can take (a key is stored, not the color). */
+/**
+ * Colors a folder tab can take (a key is stored, not the color), in rainbow order:
+ * 18 soft paper tints (dark writing), then 8 deep ones (cream writing, see [FOLDER_DEEP]).
+ * Keys are kept forever, so a folder never loses its color across versions.
+ */
 internal val FOLDER_COLORS: Map<String, Color> = linkedMapOf(
-    "sky" to Color(0xFFDCE9F2), "butter" to Color(0xFFF6ECC6), "rose" to Color(0xFFF5DCE3),
-    "peach" to Color(0xFFF8E0D0), "sage" to Color(0xFFE1EAD6), "lilac" to Color(0xFFE6DFF2),
-    "grey" to Color(0xFFE8E5E1)
+    // Soft
+    "sky" to Color(0xFFDCE9F2), "dustyblue" to Color(0xFFC9D8E8), "periwinkle" to Color(0xFFDDE2F6),
+    "aqua" to Color(0xFFD6EEF0), "sage" to Color(0xFFE1EAD6), "olive" to Color(0xFFDDE0C3),
+    "lemon" to Color(0xFFF8F3C4), "butter" to Color(0xFFF6ECC6), "apricot" to Color(0xFFFBE3C3),
+    "peach" to Color(0xFFF8E0D0), "terracotta" to Color(0xFFF0CDBE), "blush" to Color(0xFFF9D9D9),
+    "rose" to Color(0xFFF5DCE3), "mauve" to Color(0xFFEBD9E8), "lilac" to Color(0xFFE6DFF2),
+    "plum" to Color(0xFFE2CFE3), "sand" to Color(0xFFEFE3D0), "grey" to Color(0xFFE8E5E1),
+    // Deep
+    "navy" to Color(0xFF3E5A7E), "teal" to Color(0xFF2F6E73), "forest" to Color(0xFF4E6B47),
+    "mustard" to Color(0xFF8A6219), "rust" to Color(0xFFA0522D), "wine" to Color(0xFF7A3450),
+    "aubergine" to Color(0xFF5B3F6E), "cocoa" to Color(0xFF6B4A3A)
 )
+
+/** Deep colors: writing on them is cream instead of ink (contrast 5:1 or more). */
+internal val FOLDER_DEEP = setOf("navy", "teal", "forest", "mustard", "rust", "wine", "aubergine", "cocoa")
+
+/** The writing color for a folder tint: cream on deep colors, ink otherwise. */
+internal fun inkOn(tint: Color?): Color =
+    if (tint != null && FOLDER_COLORS.any { (k, c) -> c == tint && k in FOLDER_DEEP }) PaperCream else ink
 
 /**
  * Folders group items (e.g. "Porto" for a trip). An item is in at most one folder,
@@ -483,7 +502,12 @@ internal fun FolderTab(
             fontFamily = handFont(),
             fontSize = 16.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            color = if (selected) coral else ink.copy(alpha = if (tint != null) 0.85f else 0.7f),
+            // On a deep color the writing is cream (bold when selected; the coral border marks it).
+            color = when {
+                tint != null && inkOn(tint) == PaperCream -> PaperCream
+                selected -> coral
+                else -> ink.copy(alpha = if (tint != null) 0.85f else 0.7f)
+            },
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
@@ -699,15 +723,22 @@ internal fun FolderMenuDialog(
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                Text("Color", color = Color.Gray, fontSize = 13.sp)
+                Text("Pastel ·", color = Color.Gray, fontSize = 13.sp)
                 Spacer(Modifier.height(6.dp))
-                Row(
-                    Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    ColorDot(PaperCream, color.isBlank(), "No color", dashed = true) { onColor("") }
-                    FOLDER_COLORS.forEach { (key, value) -> ColorDot(value, color == key, key) { onColor(key) } }
+                // Soft colors (with "no color" first), then deep ones, in rows of six.
+                val soft = listOf<Pair<String, Color>?>(null) + FOLDER_COLORS.filterKeys { it !in FOLDER_DEEP }.toList()
+                val deep = FOLDER_COLORS.filterKeys { it in FOLDER_DEEP }.toList()
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    (soft.chunked(6) + listOf(emptyList()) + deep.chunked(6)).forEach { row ->
+                        if (row.isEmpty()) {
+                            Text("Deep ·", color = Color.Gray, fontSize = 12.sp)
+                        } else Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            row.forEach { pair ->
+                                if (pair == null) ColorDot(PaperCream, color.isBlank(), "No color", dashed = true) { onColor("") }
+                                else ColorDot(pair.second, color == pair.first, pair.first) { onColor(pair.first) }
+                            }
+                        }
+                    }
                 }
                 Spacer(Modifier.height(4.dp))
                 Text("Only on this phone.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
@@ -735,7 +766,7 @@ private fun ChoiceBox(selected: Boolean, onClick: () -> Unit, content: @Composab
 private fun ColorDot(color: Color, selected: Boolean, label: String, dashed: Boolean = false, onClick: () -> Unit) {
     Box(
         Modifier
-            .size(36.dp)
+            .size(32.dp)
             .clip(CircleShape)
             .background(color)
             .border(if (selected) 2.5.dp else 1.dp, if (selected) coral else ink.copy(alpha = if (dashed) 0.35f else 0.15f), CircleShape)
@@ -853,10 +884,10 @@ internal fun FolderChip(name: String, styled: Boolean = false) {
                 modifier = Modifier.size(width = 16.dp, height = 8.dp)
             )
         } else {
-            Icon(Icons.Outlined.Folder, contentDescription = null, tint = ink.copy(alpha = 0.55f), modifier = Modifier.size(12.dp))
+            Icon(Icons.Outlined.Folder, contentDescription = null, tint = inkOn(tint).copy(alpha = 0.6f), modifier = Modifier.size(12.dp))
         }
         Spacer(Modifier.width(4.dp))
-        Text(name, fontSize = 11.sp, color = ink.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(name, fontSize = 11.sp, color = inkOn(tint).copy(alpha = if (tint != null) 0.9f else 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -1130,13 +1161,13 @@ internal fun FolderLine(entry: Entry, styled: Boolean) {
                 modifier = Modifier.size(width = 20.dp, height = 9.dp)
             )
         } else {
-            Icon(Icons.Outlined.Folder, contentDescription = null, tint = ink.copy(alpha = 0.55f), modifier = Modifier.size(14.dp))
+            Icon(Icons.Outlined.Folder, contentDescription = null, tint = inkOn(tint).copy(alpha = 0.6f), modifier = Modifier.size(14.dp))
         }
         Spacer(Modifier.width(6.dp))
         Text(
             if (entry.subfolder.isBlank()) entry.folder else "${entry.folder} › ${entry.subfolder}",
             fontSize = 13.sp,
-            color = ink.copy(alpha = 0.75f),
+            color = inkOn(tint).copy(alpha = if (tint != null) 0.9f else 0.75f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

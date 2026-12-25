@@ -20,9 +20,13 @@ You can also use it on your own, as a personal scrapbook ♥
 ## 📱 Screenshots
 
 <p align="center">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.png" width="220" />
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/6.png" width="220" />
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" width="220" />
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" width="180" />
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" width="180" />
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.png" width="180" />
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/8.png" width="180" />
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5.png" width="180" />
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/7.png" width="180" />
+
 </p>
 
 ### Why I made it
@@ -38,34 +42,22 @@ Every tape, sticker, icon and background in the app is hand-drawn by me. The dev
 
 ## Features ✨
 
-- **A scrapbook wall:** places, links, photos, notes and events as paper cards with washi tape and stickers, each with up to three photos (limited number of photos on purpose, choose the special ones!). Got a whole camera roll from a trip? Pick up to 20 photos at once and each becomes its own polaroid.
-- **Decorate it your way:** pick the tape and sticker of each item, or let the app choose for you, from the tapes and stickers you allow for each type.
-- **Arrange your wall:** long-press a card and move it to change its place.
-- **Folders:** group items by trip, project or anything you like (e.g. "Porto","Food"), as binder tabs above your wall. Give each folder a washi tape and a color, choose your tabs and fold them when you don't need them. Inside a folder, keep sub-folders shown as little stacks of polaroids.
-- **Easy to browse:** filter by type, fold sections in the "All" view (it opens neatly folded), and see your events on a calendar, with a list of the month's events.
-- **Event reminders:** ask for a reminder on your own events, 15 min, 30 min, 1 hour or 1 day before.
-- **Handy details:** see which folder an item belongs to, open places in your maps app, share any item with friends who don't have KifKif, change an item's type (a photo can become a place).
-- **Pair once, face to face:** one phone shows a QR code, the other scans it.
-- **Sync on your Wi-Fi:** when both phones are on the same network, your collections update, end-to-end encrypted. Your friend's scrapbook appears read-only in its own tab, with a little dot on anything new.
-- **Sync from afar:** not on the same Wi-Fi? Send your collection as an encrypted file through any messenger; only your paired friend can open it.
-- **Automatic sync at home (optional):** collections stay up to date in the background, with a discreet notification when your friend adds something.
-- **Save from any app:** share a Google Maps place, a web page, a photo or some text to KifKif; it recognises the type and fills in the details for you, or adds it to an item you already have (a book title to your "Books to read" note, a website to a place).
-- **Backup:** save your whole scrapbook (items, photos, folders and your look) in one file, and restore it later or on a new phone.
-- **Make it yours:** choose among hand-drawn backgrounds or use your own photo (KifKif picks a matching color), choose a font, set your name, and put your own photo and caption on your pairing polaroid.
-- **On your own too:** without pairing, KifKif is simply a personal scrapbook.
+- **A scrapbook wall:** places, links, photos, notes and events as paper cards with washi tape and stickers. Up to 3 photos per card (choose the special ones!), up to 10 links per link card, or import a whole trip as separate polaroids.
+- **Folders:** binder tabs with their own tape and color, as well as little stacks of sub-folders.
+- **Easy to browse:** search, filter by type, rearrange cards, and see your events on a calendar, with reminders.
+- **Save from any app:** share a Maps place, a web page, a photo or some text to KifKif and it fills in the details.
+- **Share with your person:** pair once with a QR code or an invite sent from afar, then sync on your Wi-Fi or by sending an encrypted file. Their scrapbook appears read-only in its own tab.
+- **Make it yours:** hand-drawn backgrounds or your own photo, fonts, your name and a pairing polaroid.
+- **Backup** your whole scrapbook in one file. Without pairing, KifKif is simply a personal scrapbook.
+
 ## Privacy 🛰
 
-KifKif is private by design:
+- **No account, no server, no tracking:** the app never contacts the internet, and has no analytics, ads or Google Play Services. Your data stays in the app's private storage.
+- **Pairing never sends a secret:** the QR code key is protected by the Android Keystore, and invites sent from afar contain no secret, work once and expire after 7 days.
+- **Encrypted sync:** collections and sync files are encrypted with AES-256-GCM using keys derived from the pairing key. Anything received is checked before being saved.
+- **Discreet:** notifications show a name and a number, never the content. Backups never contain the pairing key (they aren't password-protected, so keep them safe).
 
-- **No account, no server, no tracking.** The app never contacts the internet, and contains no analytics, ads or Google Play Services.
-- **Your data stays on your phones.** Entries and photos are stored in the app's private storage; system backups are disabled.
-- **Face-to-face pairing.** The QR code holds a random secret key, stored protected by the Android Keystore. Screenshots are blocked while the code is on screen.
-- **Encrypted sync.** Collections are encrypted with AES-256-GCM using keys derived from the pairing key. A phone only answers after verifying that the other side holds the key, so other devices on the network learn nothing more than "a KifKif phone is here".
-- **Careful with what it receives.** Everything coming from the other phone or from other apps is checked (format, size, origin) before being saved.
-- **Notifications stay discreet:** they show your friend's name and a number, never the content.
-- **Sync files stay private.** A collection sent from afar is encrypted with your pairing key: the messenger or cloud it travels through can't read it, and an old file sent again is refused.
-- **Backups are yours.** A backup is a single file saved wherever you choose. It contains your items, photos and settings, never the pairing key. It isn't password-protected, so keep it somewhere safe.
-KifKif hasn't been independently audited. If you find a security issue, please report it by opening an issue.
+KifKif hasn't been independently audited. If you find a security issue, please open an issue.
 
 ### Permissions
 
@@ -81,18 +73,9 @@ No location, contacts, Bluetooth or storage permissions.
 
 ## Install
 
-**Requirements:** Android 8.0 or newer.
+Android 8.0 or newer. Tap **Download KifKif** above on your phone, open the file, and allow installing apps from your browser if Android asks. Warnings like "file could be harmful" or "Play Protect" are normal for apps outside the Play Store.
 
-1. On your phone, tap **Download KifKif** above.
-2. Your browser may warn that the file could be harmful: tap **Download anyway**. That's normal for apps outside the Play Store.
-3. Open the downloaded file. If Android asks, **allow installing apps** from your browser, then come back.
-4. Tap **Install**. If a "Play Protect" message appears, tap **Install anyway**.
-5. Open KifKif ♥
-
-To pair with your friend, open **Connect** on both phones: one shows a code, the other scans it.
-
-**Good to know:** automatic sync works when both phones are on the same Wi-Fi. Some networks (public, guest or school Wi-Fi) don't let devices see each other. 
-On some phones you might need to allow KifKif to run in the background in the battery settings for automatic sync to work reliably.
+To pair, open **Connect** on both phones: one shows a code, the other scans it, or tap **Pair from afar** and send the invite. Automatic sync needs both phones on the same Wi-Fi (guest or public networks may block it), and on some phones KifKif must be allowed to run in the background.
 
 ## Build from source
 
@@ -104,14 +87,13 @@ Built with Kotlin and Jetpack Compose. Dependencies: AndroidX, ZXing (QR codes) 
 
 ## Roadmap
 
-- Pair from afar, without meeting in person or showing QR codes via a video call.
+- Automatic backups (every week, month or 6 months)
 - Event reminders for your friend too
 - Voice notes
-- Your own avatar, even before pairing
-- Faster sync for large collections
-- Groups of friends
+- Your own avatar
 - Bluetooth sync for when you're together without shared Wi-Fi
-- F-Droid release
+- Groups of friends
+- F-Droid release (early 2027)
 
 Ideas and feedback are welcome: feel free to open an issue.
 

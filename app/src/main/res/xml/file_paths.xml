@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Only the folder holding the latest sync file can be shared. -->
+<!-- Folders whose files KifKif may hand to another app, only when the user shares them. -->
 <paths>
     <cache-path name="sync" path="sync_out/" />
+    <!-- Pairing-from-afar invites and replies (public keys and a name only). -->
+    <cache-path name="invite" path="invite_out/" />
+    <!-- An item's photos, shared one at a time on request (Share in the item's details). -->
+    <files-path name="photos" path="photos/" />
+    <files-path name="friend_photos" path="friend/photos/" />
 </paths>

@@ -4,6 +4,15 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -42,6 +51,65 @@ fun cleanLink(raw: String): String {
     val builder = uri.buildUpon().clearQuery()
     keep.forEach { name -> uri.getQueryParameters(name).forEach { builder.appendQueryParameter(name, it) } }
     return builder.build().toString()
+}
+
+/** Most links a Link item can hold. */
+const val MAX_LINKS = 10
+
+private val URL_IN_TEXT = Regex("""https?://[^\s<>"'«»]+""", RegexOption.IGNORE_CASE)
+
+/** Every web address in [text] (e.g. a pasted message), without trailing punctuation. */
+fun extractUrls(text: String): List<String> =
+    URL_IN_TEXT.findAll(text).map { it.value.trimEnd('.', ',', ';', ':', '!', '?', ')', ']', '}') }
+        .filter { it.length > 8 }.distinct().toList()
+
+/** Links cleaned of trackers, blanks and duplicates, at most [MAX_LINKS]. */
+fun cleanLinks(links: List<String>): List<String> =
+    links.map { cleanLink(it) }.filter { it.isNotBlank() }.distinct().take(MAX_LINKS)
+
+/** All of an item's links: [Entry.uri] then [Entry.extraLinks]. */
+val Entry.allLinks: List<String> get() = (listOf(uri) + extraLinks).filter { it.isNotBlank() }
+
+/** The extra links saved with an item, synced or in a backup (checked and capped). */
+fun readExtraLinks(o: org.json.JSONObject): List<String> {
+    val a = o.optJSONArray("links") ?: return emptyList()
+    return (0 until minOf(a.length(), MAX_LINKS - 1)).map { a.optString(it).trim().take(2_000) }.filter { it.isNotBlank() }
+}
+
+/**
+ * The link fields of a Link item: one per link, "+ Add a link" up to [MAX_LINKS], × to
+ * remove one. Pasting text that holds web addresses keeps just the addresses, one per field.
+ */
+@Composable
+fun LinkFields(links: List<String>, onChange: (List<String>) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        links.forEachIndexed { i, value ->
+            OutlinedTextField(
+                value = value,
+                onValueChange = { typed ->
+                    val urls = extractUrls(typed)
+                    val pasted = urls.isNotEmpty() && (urls.size > 1 || urls[0] != typed.trim())
+                    val next = if (pasted) {
+                        (links.take(i) + urls + links.drop(i + 1)).take(MAX_LINKS)
+                    } else links.toMutableList().also { it[i] = typed }
+                    onChange(next)
+                },
+                label = { Text(if (links.size == 1) "URL" else "Link ${i + 1}") },
+                singleLine = true,
+                trailingIcon = if (links.size > 1) {
+                    {
+                        IconButton(onClick = { onChange(links.filterIndexed { j, _ -> j != i }) }) {
+                            Icon(Icons.Default.Close, contentDescription = "Remove this link")
+                        }
+                    }
+                } else null,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        if (links.size < MAX_LINKS) {
+            TextButton(onClick = { onChange(links + "") }) { Text("+ Add a link") }
+        }
+    }
 }
 
 /** A short, readable form of a link: "instagram.com › cafe_lumiere". */
@@ -109,21 +177,48 @@ fun openInMaps(context: Context, entry: Entry) {
 
 // ------------------------------------------------------------------ share
 
-/** Shares an item as text (title, date, link, note) through Android's share menu. */
+/**
+ * Shares an item through Android's share menu: its text (title, date, links, note) and its
+ * photos, so a photo with no caption can be shared too. Photos go out as temporary,
+ * read-only links (FileProvider), never as file paths.
+ */
 fun shareItem(context: Context, entry: Entry) {
     val text = buildString {
         if (entry.title.isNotBlank()) appendLine(entry.title)
         if (entry.kind == "Event" && entry.eventDate.isNotBlank()) {
             appendLine(formatEventDate(entry.eventDate) + if (entry.eventTime.isNotBlank()) " · ${entry.eventTime}" else "")
         }
-        if (entry.uri.isNotBlank()) appendLine(entry.uri)
+        if (entry.kind != "Photo") entry.allLinks.forEach { appendLine(it) }
         if (entry.detail.isNotBlank()) appendLine(entry.detail)
     }.trim()
-    if (text.isEmpty()) return
-    val send = Intent(Intent.ACTION_SEND).apply {
-        type = "text/plain"
-        putExtra(Intent.EXTRA_TEXT, text)
-        if (entry.title.isNotBlank()) putExtra(Intent.EXTRA_SUBJECT, entry.title)
+    val photos = entry.photos.mapNotNull { path ->
+        runCatching {
+            val file = java.io.File(path)
+            if (file.isFile) androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", file) else null
+        }.getOrNull()
     }
-    runCatching { context.startActivity(Intent.createChooser(send, null)) }
+    if (text.isEmpty() && photos.isEmpty()) return
+    val send = when {
+        photos.isEmpty() -> Intent(Intent.ACTION_SEND).apply { type = "text/plain" }
+        photos.size == 1 -> Intent(Intent.ACTION_SEND).apply {
+            type = "image/jpeg"
+            putExtra(Intent.EXTRA_STREAM, photos[0])
+        }
+        else -> Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = "image/jpeg"
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(photos))
+        }
+    }.apply {
+        if (text.isNotEmpty()) putExtra(Intent.EXTRA_TEXT, text)
+        if (entry.title.isNotBlank()) putExtra(Intent.EXTRA_SUBJECT, entry.title)
+        if (photos.isNotEmpty()) {
+            clipData = android.content.ClipData.newRawUri("", photos[0]).also { clip ->
+                photos.drop(1).forEach { clip.addItem(android.content.ClipData.Item(it)) }
+            }
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
+    runCatching {
+        context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+    }
 }

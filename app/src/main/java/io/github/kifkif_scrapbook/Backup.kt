@@ -178,6 +178,7 @@ object Backup {
                     title = e.optString("title").take(500),
                     detail = e.optString("detail").take(10_000),
                     uri = e.optString("uri").take(2_000),
+                    extraLinks = if (e.optString("kind") == "Link") readExtraLinks(e) else emptyList(),
                     created = e.optLong("created"),
                     eventDate = e.optString("eventDate").take(20),
                     eventTime = e.optString("eventTime").take(20),

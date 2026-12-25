@@ -27,6 +27,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.foundation.layout.Row
+import androidx.compose.runtime.rememberCoroutineScope
+import io.github.kifkif_scrapbook.sync.RemotePairing
+import kotlinx.coroutines.launch
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -61,9 +66,7 @@ import com.journeyapps.barcodescanner.ScanOptions
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.PickVisualMediaRequest
 import io.github.kifkif_scrapbook.sync.FriendStore
@@ -77,7 +80,6 @@ import io.github.kifkif_scrapbook.sync.PairingStore
 import android.content.Intent
 import android.os.SystemClock
 import android.provider.Settings
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.CircularProgressIndicator
@@ -96,7 +98,8 @@ fun ConnectScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val store = remember { PairingStore(context.applicationContext) }
     val lan = remember { LanSync.get(context.applicationContext) }
-    var pairing by remember { mutableStateOf(store.load()) }
+    // Reloaded when pairing changes elsewhere (e.g. finished from an invite reply).
+    var pairing by remember(io.github.kifkif_scrapbook.sync.PairingState.isPaired) { mutableStateOf(store.load()) }
     /** A key being shown as a QR code, not saved until the user confirms. */
     var showing by remember { mutableStateOf<Pairing?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -183,7 +186,7 @@ fun ConnectScreen(modifier: Modifier = Modifier) {
             else -> {
                 PolaroidNote(
                     "Find your person",
-                    "Pair once, face to face: one shows a code, the other scans it. No account, no internet."
+                    "How to pair: one person shows a code, the other scans it."
                 )
                 Spacer(Modifier.height(4.dp))
                 Button(onClick = {
@@ -207,11 +210,13 @@ fun ConnectScreen(modifier: Modifier = Modifier) {
                     Text("  Scan friend's code")
                 }
                 Text(
-                    "Scanning uses the camera only while the scanner is open. Nothing is recorded.",
+                    "Scanning uses the camera only while the scanner is open",
                     color = Color.Gray,
                     style = MaterialTheme.typography.labelSmall,
                     textAlign = TextAlign.Center
                 )
+                Spacer(Modifier.height(8.dp))
+                PairFromAfar(onMessage = { message = it })
             }
         }
     }
@@ -374,8 +379,7 @@ private fun SyncCard(lan: LanSync) {
             Color(0xFFFFC857),
             "Looking for " + savedName.ifBlank { "your friend" } + "…",
             if (!slow) "Open KifKif on your friend's phone too, on the same Wi-Fi."
-            else "Still not found. Check that KifKif is open on both phones, on the same Wi-Fi. " +
-                "Some networks (public, guest, school…) don't let devices see each other."
+            else "Still not found. Check that KifKif is open on both phones, on the same Wi-Fi."
         )
         LanStatus.NotOnWifi -> Triple(Color.LightGray, "Not on Wi-Fi", "You both need to be on the same Wi-Fi network to sync.")
         is LanStatus.Failed -> Triple(coral, "Something went wrong", status.message)
@@ -498,4 +502,90 @@ private tailrec fun Context.findActivity(): ComponentActivity? = when (this) {
     is ComponentActivity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+/**
+ * Pairing from afar (see [RemotePairing]): "Pair from afar" creates an invite to send through
+ * any messenger; while it waits for a reply, it can be sent again or cancelled. The invite
+ * carries the user's name, so it is asked for first if it's empty.
+ */
+@Composable
+private fun PairFromAfar(onMessage: (String) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var pending by remember { mutableStateOf(RemotePairing.pending(context)) }
+    var askName by remember { mutableStateOf(false) }
+
+    fun send(file: java.io.File) = RemotePairing.share(context, file)
+    fun createAndSend() = scope.launch {
+        runCatching { RemotePairing.createInvite(context) }
+            .onSuccess { pending = RemotePairing.pending(context); send(it) }
+            .onFailure { onMessage(RemotePairing.message(it)) }
+    }
+
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Box(Modifier.weight(1f).height(1.dp).background(Color.Gray.copy(alpha = 0.3f)))
+        Text("  far apart?  ", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+        Box(Modifier.weight(1f).height(1.dp).background(Color.Gray.copy(alpha = 0.3f)))
+    }
+    val waiting = pending
+    if (waiting == null) {
+        Button(onClick = { if (AppSettings.myName.isBlank()) askName = true else createAndSend() }) {
+            Icon(Icons.Default.Share, null)
+            Text("  Pair from afar")
+        }
+        Text(
+            "Sends an invite through any messenger. Nothing secret or private is in it.",
+            color = Color.Gray,
+            style = MaterialTheme.typography.labelSmall,
+            textAlign = TextAlign.Center
+        )
+    } else {
+        val until = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(waiting.expires))
+        Card(colors = CardDefaults.cardColors(containerColor = PaperCream), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Invite sent", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "When your friend opens it in KifKif, they'll send you a reply. Open it here to finish.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text("Valid until $until · one use", color = Color.Gray, style = MaterialTheme.typography.labelSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        scope.launch { RemotePairing.inviteFile(context)?.let { send(it) } }
+                    }) { Text("Send it again") }
+                    TextButton(onClick = { RemotePairing.cancel(context); pending = null }) { Text("Cancel") }
+                }
+            }
+        }
+    }
+
+    if (askName) {
+        var draft by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { askName = false },
+            title = { Text("Your name first") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Your invite will say who it's from.")
+                    androidx.compose.material3.OutlinedTextField(
+                        value = draft,
+                        onValueChange = { draft = it.take(30) },
+                        label = { Text("Your name") },
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (draft.isNotBlank()) {
+                        AppSettings.chooseName(draft)
+                        askName = false
+                        createAndSend()
+                    }
+                }) { Text("Continue") }
+            },
+            dismissButton = { TextButton(onClick = { askName = false }) { Text("Cancel") } }
+        )
+    }
 }

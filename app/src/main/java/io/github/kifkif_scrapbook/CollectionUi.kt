@@ -161,7 +161,9 @@ internal fun CollectionView(
     showAllInFolder: Boolean = false,
     onShowAllInFolderChange: (Boolean) -> Unit = {},
     /** The chosen top photo of a sub-folder's stack (own collection). */
-    coverOf: (folder: String, sub: String) -> String? = { _, _ -> null }
+    coverOf: (folder: String, sub: String) -> String? = { _, _ -> null },
+    /** Search words (blank = no search): shows matching items from every folder and type. */
+    search: String = ""
 ) {
     val hand = handFont()
     // Photo shapes known up front, so cards keep their height (and column) while scrolling.
@@ -184,6 +186,10 @@ internal fun CollectionView(
         seenNewestId = newestId
     }
     var showFolderList by remember { mutableStateOf(false) }
+    if (search.isNotBlank()) {
+        SearchResults(entries, search, newIds, selectedIds, onSelect, onLongPress, onNewFolder != null, modifier)
+        return
+    }
     Column(modifier.fillMaxSize().padding(horizontal = 14.dp)) {
         if (folders.isNotEmpty()) {
             FolderTabs(
@@ -367,6 +373,57 @@ internal fun CollectionView(
             onDismiss = { showFolderList = false },
             onReorder = onReorderFolders
         )
+    }
+}
+
+/**
+ * Search results: matching items from every folder and type, newest first, each
+ * card labelled with its folder (as on the All tab). No dragging here.
+ */
+@Composable
+private fun SearchResults(
+    entries: List<Entry>,
+    query: String,
+    newIds: Set<String>,
+    selectedIds: Set<String>,
+    onSelect: (Entry) -> Unit,
+    onLongPress: (Entry) -> Unit,
+    folderStyled: Boolean,
+    modifier: Modifier
+) {
+    val hand = handFont()
+    val found = remember(entries, query) { ItemSearch.filter(entries, query) }
+    Column(modifier.fillMaxSize().padding(horizontal = 14.dp)) {
+        Text(
+            when (found.size) { 0 -> ""; 1 -> "1 found"; else -> "${found.size} found" },
+            color = InkSoft.copy(alpha = 0.7f),
+            fontFamily = hand,
+            fontSize = 14.sp,
+            modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 6.dp)
+        )
+        if (found.isEmpty()) {
+            Box(Modifier.fillMaxSize().padding(bottom = 80.dp), contentAlignment = Alignment.Center) {
+                PolaroidNote("Nothing found", "Try another word.")
+            }
+        } else LazyVerticalStaggeredGrid(
+            columns = StaggeredGridCells.Fixed(2),
+            contentPadding = PaddingValues(top = 4.dp, bottom = 110.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalItemSpacing = 14.dp,
+            modifier = Modifier.fillMaxSize()
+        ) {
+            items(found, key = { it.id }) { entry ->
+                PaperCard(
+                    entry,
+                    isNew = entry.id in newIds,
+                    isSelected = entry.id in selectedIds,
+                    onClick = { onSelect(entry) },
+                    onLongPress = { onLongPress(entry) },
+                    folderLabel = entry.folder.ifBlank { null },
+                    folderStyled = folderStyled
+                )
+            }
+        }
     }
 }
 
@@ -737,7 +794,7 @@ private fun NoteContent(entry: Entry) {
         if (entry.kind == "Link" && entry.uri.isNotBlank()) {
             Spacer(Modifier.height(8.dp))
             Text(
-                linkHost(entry.uri),
+                linkHost(entry.uri) + if (entry.extraLinks.isNotEmpty()) "  +${entry.extraLinks.size}" else "",
                 fontFamily = hand,
                 fontSize = 14.sp,
                 color = lilac,
@@ -866,7 +923,8 @@ internal val TAPE_CHOICES: Map<String, Int> = linkedMapOf(
     "tape2" to R.drawable.tape2, "tape_teal" to R.drawable.tape_teal,
     "tape_kraft" to R.drawable.tape_kraft, "tape_sage" to R.drawable.tape_sage,
     "tape_green" to R.drawable.tape_green, "tape_sky" to R.drawable.tape_sky,
-    "tape_blush" to R.drawable.tape_blush, "tape_sparkles" to R.drawable.tape_sparkles
+    "tape_blush" to R.drawable.tape_blush, "tape_sparkles" to R.drawable.tape_sparkles,
+    "tape_plum" to R.drawable.tape_plum, "tape_rose" to R.drawable.tape_rose
 )
 
 /** Stickers used automatically on each type until the user changes it in Settings. */

@@ -84,7 +84,6 @@ const val CUSTOM_BACKGROUND = "custom"
 val BACKGROUNDS = listOf(
     BackgroundOption("cream", "Cream", R.drawable.kifkif_background, CoralBase, recolorIcons = false),
     BackgroundOption("peach", "Peach", R.drawable.background_peach, CoralBase, recolorIcons = false),
-    BackgroundOption("dotted", "Dotted", R.drawable.background_dotted, CoralBase, recolorIcons = false),
     BackgroundOption("lined", "Lined", R.drawable.background_lined, Color(0xFF6E8FB5)),
     BackgroundOption("grid", "Grid paper", R.drawable.background_grid, Color(0xFFE26F96)),
     BackgroundOption("daisies", "Daisies", R.drawable.background_daisies, Color(0xFFEE8445)),
@@ -613,27 +612,24 @@ internal fun SettingsScreen(
             },
             placeholder = { Text("e.g. Athena") },
             singleLine = true,
-            supportingText = { Text("Only your paired friend sees it, after your next sync.") },
+            supportingText = { Text("Your paired friend will see it after your next sync") },
             modifier = Modifier.fillMaxWidth()
         )
 
         // Everything about the scrapbook's look, folded like Notion toggles.
-        var lookOpen by remember { mutableStateOf(false) }
-        FoldHeader("Decorate your scrapbook", lookOpen, big = true) { lookOpen = !lookOpen }
-        if (lookOpen) {
+        FoldHeader("Decorate your scrapbook", SettingsFolds.look, big = true) { SettingsFolds.look = !SettingsFolds.look }
+        if (SettingsFolds.look) {
             Column(Modifier.padding(start = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                var decoOpen by remember { mutableStateOf(false) }
-                FoldHeader("Decorations", decoOpen) { decoOpen = !decoOpen }
+                FoldHeader("Decorations", SettingsFolds.deco) { SettingsFolds.deco = !SettingsFolds.deco }
                 Text(
                     "Choose which tapes and stickers appear automatically on each type.",
                     fontSize = 13.sp,
                     color = ink.copy(alpha = 0.65f)
                 )
-                if (decoOpen) DecorationsByTypeSetting()
+                if (SettingsFolds.deco) DecorationsByTypeSetting()
 
-                var bgOpen by remember { mutableStateOf(false) }
-                FoldHeader("Backgrounds", bgOpen) { bgOpen = !bgOpen }
-                if (bgOpen) {
+                FoldHeader("Backgrounds", SettingsFolds.bg) { SettingsFolds.bg = !SettingsFolds.bg }
+                if (SettingsFolds.bg) {
                 // Rows of four; the last tile is "Your background".
                 (BACKGROUNDS + listOf<BackgroundOption?>(null)).chunked(4).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -671,9 +667,8 @@ internal fun SettingsScreen(
                 if (AppSettings.background == CUSTOM_BACKGROUND) CustomAccentRow()
                 }
 
-                var fontOpen by remember { mutableStateOf(false) }
-                FoldHeader("Fonts", fontOpen) { fontOpen = !fontOpen }
-                if (fontOpen) {
+                FoldHeader("Fonts", SettingsFolds.font) { SettingsFolds.font = !SettingsFolds.font }
+                if (SettingsFolds.font) {
                 fonts.forEach { option ->
                     val selected = AppSettings.font == option.file
                     Surface(
@@ -765,7 +760,9 @@ private fun rememberCustomBackgroundPicker(): () -> Unit {
 /** Under the grid when "Your background" is on: "Choose your theme" (the suggested color first). */
 @Composable
 private fun CustomAccentRow() {
-    val swatches = (listOf(AppSettings.customSuggested) + BACKGROUNDS.map { it.accent.toArgb() }).distinct()
+    // The suggested color, the backgrounds' colors, then a few extra theme colors.
+    val swatches = (listOf(AppSettings.customSuggested) + BACKGROUNDS.map { it.accent.toArgb() } +
+            listOf(Color(0xFF8E4F9E).toArgb())).distinct()
     Text("Choose your theme", fontSize = 13.sp, color = ink.copy(alpha = 0.7f))
     Row(
         Modifier.horizontalScroll(rememberScrollState()),
@@ -784,7 +781,7 @@ private fun CustomAccentRow() {
             )
         }
     }
-    Text("The first one comes from your background. Tap your background again to change it.", fontSize = 12.sp, color = ink.copy(alpha = 0.55f))
+    Text("Tap your background again to change it", fontSize = 12.sp, color = ink.copy(alpha = 0.55f))
 }
 
 /** The "Your photo" background, ready to draw (null when another background is chosen). */
@@ -832,6 +829,17 @@ internal fun suggestAccent(path: String): Int {
 private fun luminance(argb: Int): Double {
     fun ch(v: Int): Double { val c = v / 255.0; return if (c <= 0.03928) c / 12.92 else Math.pow((c + 0.055) / 1.055, 2.4) }
     return 0.2126 * ch((argb shr 16) and 0xFF) + 0.7152 * ch((argb shr 8) and 0xFF) + 0.0722 * ch(argb and 0xFF)
+}
+
+/**
+ * Which Settings folds are open: kept while KifKif runs (leaving Settings to try a
+ * background and coming back keeps them open), all closed again on the next launch.
+ */
+internal object SettingsFolds {
+    var look by mutableStateOf(false)
+    var deco by mutableStateOf(false)
+    var bg by mutableStateOf(false)
+    var font by mutableStateOf(false)
 }
 
 /**

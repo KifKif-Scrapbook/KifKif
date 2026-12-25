@@ -109,6 +109,7 @@ object Snapshot {
                     if (e.folder.isNotEmpty()) o.put("folder", e.folder) // optional field, ignored by older versions
                     if (e.folder.isNotEmpty() && e.subfolder.isNotEmpty()) o.put("subfolder", e.subfolder) // optional (1.3.0+)
                     if (e.kind != "Photo") o.put("uri", e.uri) // e.g. a link's address
+                    if (e.extraLinks.isNotEmpty()) o.put("links", org.json.JSONArray(e.extraLinks)) // more links (1.5.1+, optional)
                     array.put(o)
                 }
                 val totalPhotoBytes = photos.values.sumOf { it.length() }
@@ -215,6 +216,7 @@ object Snapshot {
                     title = e.optString("title").take(500),
                     detail = e.optString("detail").take(10_000),
                     uri = uri,
+                    extraLinks = if (kind == "Link") io.github.kifkif_scrapbook.readExtraLinks(e) else emptyList(),
                     created = e.optLong("created"),
                     eventDate = e.optString("eventDate").take(20),
                     eventTime = e.optString("eventTime").take(20),
